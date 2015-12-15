@@ -456,14 +456,17 @@ static int sco_sock_bind(struct socket *sock, struct sockaddr *addr, int alen)
 	struct sock *sk = sock->sk;
 	int len, err = 0;
 
-	BT_DBG("sk %p %pMR", sk, &sa.sco_bdaddr);
-
 	if (!addr || addr->sa_family != AF_BLUETOOTH)
+		return -EINVAL;
+
+	/* Keep compatibility with sockaddr_sco before sco_pkt_type was added. */
+	if (alen < offsetof(struct sockaddr_sco, sco_pkt_type))
 		return -EINVAL;
 
 	memset(&sa, 0, sizeof(sa));
 	len = min_t(unsigned int, sizeof(sa), alen);
 	memcpy(&sa, addr, len);
+	BT_DBG("sk %p %pMR", sk, &sa.sco_bdaddr);
 
 	lock_sock(sk);
 
