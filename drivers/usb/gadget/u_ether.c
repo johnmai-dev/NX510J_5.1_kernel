@@ -1177,7 +1177,8 @@ static netdev_tx_t eth_start_xmit(struct sk_buff *skb,
 		 (dev->gadget->speed == USB_SPEED_HIGH ||
 		  dev->gadget->speed == USB_SPEED_SUPER)) {
 		dev->tx_qlen++;
-		if (dev->tx_qlen == (qmult/2)) {
+		if (list_empty(&dev->tx_reqs) ||
+		    dev->tx_qlen == (qmult/2)) {
 			req->no_interrupt = 0;
 			dev->tx_qlen = 0;
 		} else {
