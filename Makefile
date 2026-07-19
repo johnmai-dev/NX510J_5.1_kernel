@@ -1,8 +1,8 @@
 VERSION = 3
-PATCHLEVEL = 10
-SUBLEVEL = 108
+PATCHLEVEL = 11
+SUBLEVEL = 0
 EXTRAVERSION =
-NAME = END-OF-LIFE
+NAME = Linux for Workgroups
 
 # *DOCUMENTATION*
 # To see a list of typical targets execute "make help"
