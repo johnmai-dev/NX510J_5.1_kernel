@@ -497,21 +497,14 @@ static void smp2p_add_irq_domain(struct smp2p_chip_dev *chip,
 	}
 
 	/* map the allocated irqs to gpios */
-	ret = irq_domain_associate_many(chip->irq_domain, irq_base, 0,
-							SMP2P_BITS_PER_ENTRY);
-	if (ret < 0) {
-		SMP2P_ERR("map virt irqs failed:%d name:%s pid:%d\n", ret,
-						chip->name, chip->remote_pid);
-		goto irq_map_fail;
-	}
+	irq_domain_associate_many(chip->irq_domain, irq_base, 0,
+				  SMP2P_BITS_PER_ENTRY);
 
 	chip->irq_base = irq_base;
 	SMP2P_DBG("create mapping:%d naem:%s pid:%d\n", chip->irq_base,
 						chip->name, chip->remote_pid);
 	return;
 
-irq_map_fail:
-	irq_free_descs(irq_base, SMP2P_BITS_PER_ENTRY);
 irq_alloc_fail:
 	irq_domain_remove(chip->irq_domain);
 domain_fail:
