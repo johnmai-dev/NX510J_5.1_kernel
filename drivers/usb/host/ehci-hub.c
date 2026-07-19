@@ -482,7 +482,7 @@ int __maybe_unused ehci_bus_resume(struct usb_hcd *hcd)
 	if (ehci->resume_sof_bug && resume_needed) {
 		/* root hub has only one port.
 		 * PORT_RESUME gets cleared automatically. */
-		handshake(ehci, &ehci->regs->port_status[0], PORT_RESUME, 0,
+		ehci_handshake(ehci, &ehci->regs->port_status[0], PORT_RESUME, 0,
 				20000);
 		ehci_writel(ehci, ehci_readl(ehci,
 				&ehci->regs->command) | CMD_RUN,
