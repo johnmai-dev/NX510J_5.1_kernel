@@ -277,7 +277,7 @@ static char *inode_to_filename(struct inode *inode)
 		return "unknown";
 
 	dentry = hlist_entry(inode->i_dentry.first, struct dentry,
-			    d_u.d_alias);
+			    d_alias);
 	filename = dentry->d_iname;
 
 	return filename;
