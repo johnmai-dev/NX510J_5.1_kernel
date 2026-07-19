@@ -340,6 +340,7 @@ enum {
 extern struct workqueue_struct *system_wq;
 extern struct workqueue_struct *system_long_wq;
 extern struct workqueue_struct *system_unbound_wq;
+#define system_power_efficient_wq system_wq
 extern struct workqueue_struct *system_freezable_wq;
 
 static inline struct workqueue_struct * __deprecated __system_nrt_wq(void)
