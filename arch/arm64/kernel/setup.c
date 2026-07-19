@@ -408,30 +408,6 @@ void __init nx510j_debug_mark(u16 stage)
 	early_memunmap(record, sizeof(u64));
 }
 
-static u8 __iomem *nx510j_breadcrumb_late;
-
-void nx510j_debug_mark_value(u16 lane, u16 stage, u64 value)
-{
-	u8 __iomem *slot;
-
-	if (!nx510j_breadcrumb_late)
-		nx510j_breadcrumb_late =
-			ioremap(NX510J_BREADCRUMB_PHYS, PAGE_SIZE);
-	if (!nx510j_breadcrumb_late)
-		return;
-
-	slot = nx510j_breadcrumb_late + lane * 64;
-	__raw_writeq(value, slot + sizeof(u64));
-	wmb();
-	__raw_writeq(NX510J_BREADCRUMB_MAGIC | stage, slot);
-	mb();
-}
-
-void nx510j_debug_mark_late(u16 lane, u16 stage)
-{
-	nx510j_debug_mark_value(lane, stage, 0);
-}
-
 void __init __weak init_random_pool(void) { }
 
 void __init setup_arch(char **cmdline_p)
