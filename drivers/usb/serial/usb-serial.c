@@ -102,7 +102,8 @@ static int allocate_minors(struct usb_serial *serial, int num_ports)
 		port->minor = minor;
 		port->port_number = i;
 	}
-	serial->minors_reserved = 1;
+	serial->minor = serial->port[0]->minor;
+
 	mutex_unlock(&table_lock);
 	return 0;
 error:
