@@ -59,8 +59,6 @@ asynchronous and synchronous parts of the kernel.
 
 #include "workqueue_internal.h"
 
-extern void nx510j_debug_mark_value(u16 lane, u16 stage, u64 value);
-
 static async_cookie_t next_cookie = 1;
 
 #define MAX_WORK		32768
@@ -86,10 +84,8 @@ static atomic_t entry_count;
 
 static async_cookie_t lowest_in_progress(struct async_domain *domain)
 {
-	struct async_entry *first = NULL;
 	struct list_head *pending;
 	async_cookie_t ret = ASYNC_COOKIE_MAX;
-	u64 func = 0;
 	unsigned long flags;
 
 	spin_lock_irqsave(&async_lock, flags);
@@ -99,18 +95,11 @@ static async_cookie_t lowest_in_progress(struct async_domain *domain)
 	else
 		pending = &async_global_pending;
 
-	if (!list_empty(pending)) {
-		first = list_first_entry(pending, struct async_entry, domain_list);
-		ret = first->cookie;
-		func = (u64)(unsigned long)first->func;
-	}
+	if (!list_empty(pending))
+		ret = list_first_entry(pending, struct async_entry,
+				       domain_list)->cookie;
 
 	spin_unlock_irqrestore(&async_lock, flags);
-
-	if (first) {
-		nx510j_debug_mark_value(7, 0x70, func);
-		nx510j_debug_mark_value(8, 0x71, ret);
-	}
 	return ret;
 }
 

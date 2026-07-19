@@ -857,28 +857,17 @@ static int __ref kernel_init(void *unused)
 	kernel_init_freeable();
 	nx510j_debug_mark_late(3, 0x41);
 	/* need to finish all async __init code before freeing the memory */
-	nx510j_debug_mark_late(3, 0x62);
 	async_synchronize_full();
-	nx510j_debug_mark_late(3, 0x63);
 	free_initmem();
-	nx510j_debug_mark_late(3, 0x64);
 	mark_rodata_ro();
-	nx510j_debug_mark_late(3, 0x65);
 	system_state = SYSTEM_RUNNING;
-	nx510j_debug_mark_late(3, 0x66);
 	numa_default_policy();
-	nx510j_debug_mark_late(3, 0x67);
 
 	flush_delayed_fput();
-	nx510j_debug_mark_late(3, 0x68);
 
 	if (ramdisk_execute_command) {
-		nx510j_debug_mark_late(3, 0x69);
-		if (!run_init_process(ramdisk_execute_command)) {
-			nx510j_debug_mark_late(3, 0x6a);
+		if (!run_init_process(ramdisk_execute_command))
 			return 0;
-		}
-		nx510j_debug_mark_late(3, 0x6b);
 		pr_err("Failed to execute %s\n", ramdisk_execute_command);
 	}
 
