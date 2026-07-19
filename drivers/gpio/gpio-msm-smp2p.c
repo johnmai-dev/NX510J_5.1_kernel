@@ -478,7 +478,7 @@ static void smp2p_add_irq_domain(struct smp2p_chip_dev *chip,
 	int irq_base;
 
 	/* map GPIO pins to interrupts */
-	chip->irq_domain = irq_domain_add_linear(node, 0,
+	chip->irq_domain = irq_domain_add_nomap(node, SMP2P_BITS_PER_ENTRY,
 			&smp2p_irq_domain_ops, chip);
 	if (!chip->irq_domain) {
 		SMP2P_ERR("%s: unable to create interrupt domain '%s':%d\n",
