@@ -363,32 +363,43 @@ static void __init setup_command_line(char *command_line)
 
 static __initdata DECLARE_COMPLETION(kthreadd_done);
 
+extern void __init nx510j_debug_mark(u16 stage);
+extern void nx510j_debug_mark_late(u16 lane, u16 stage);
+extern void nx510j_debug_mark_value(u16 lane, u16 stage, u64 value);
+
 static noinline void __init_refok rest_init(void)
 {
 	int pid;
 	const struct sched_param param = { .sched_priority = 1 };
 
 	rcu_scheduler_starting();
+	nx510j_debug_mark_late(2, 0x31);
 	/*
 	 * We need to spawn init first so that it obtains pid 1, however
 	 * the init task will end up wanting to create kthreads, which, if
 	 * we schedule it before we create kthreadd, will OOPS.
 	 */
 	kernel_thread(kernel_init, NULL, CLONE_FS | CLONE_SIGHAND);
+	nx510j_debug_mark_late(2, 0x32);
 	numa_default_policy();
 	pid = kernel_thread(kthreadd, NULL, CLONE_FS | CLONE_FILES);
+	nx510j_debug_mark_late(2, 0x33);
 	rcu_read_lock();
 	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
 	rcu_read_unlock();
 	sched_setscheduler_nocheck(kthreadd_task, SCHED_FIFO, &param);
+	nx510j_debug_mark_late(2, 0x34);
 	complete(&kthreadd_done);
+	nx510j_debug_mark_late(2, 0x35);
 
 	/*
 	 * The boot idle thread must execute schedule()
 	 * at least once to get things moving:
 	 */
 	init_idle_bootup_task(current);
+	nx510j_debug_mark_late(2, 0x36);
 	schedule_preempt_disabled();
+	nx510j_debug_mark_late(2, 0x37);
 	/* Call into cpu_idle with preempt disabled */
 	cpu_startup_entry(CPUHP_ONLINE);
 }
@@ -471,8 +482,6 @@ static void __init mm_init(void)
 	pgtable_cache_init();
 	vmalloc_init();
 }
-
-extern void __init nx510j_debug_mark(u16 stage);
 
 asmlinkage void __init start_kernel(void)
 {
@@ -655,6 +664,7 @@ asmlinkage void __init start_kernel(void)
 
 	ftrace_init();
 	nx510j_debug_mark(0x28);
+	nx510j_debug_mark_late(2, 0x30);
 
 	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();
@@ -699,11 +709,14 @@ int __init_or_module do_one_initcall(initcall_t fn)
 	int count = preempt_count();
 	int ret;
 
+	nx510j_debug_mark_value(5, 0x60, (unsigned long)fn);
+
 	if (initcall_debug)
 		ret = do_one_initcall_debug(fn);
 	else
 		ret = fn();
 
+	nx510j_debug_mark_value(5, 0x61, (unsigned long)fn);
 	msgbuf[0] = 0;
 
 	if (preempt_count() != count) {
@@ -788,14 +801,24 @@ static void __init do_initcalls(void)
  */
 static void __init do_basic_setup(void)
 {
+	nx510j_debug_mark_late(4, 0x50);
 	cpuset_init_smp();
+	nx510j_debug_mark_late(4, 0x51);
 	usermodehelper_init();
+	nx510j_debug_mark_late(4, 0x52);
 	shmem_init();
+	nx510j_debug_mark_late(4, 0x53);
 	driver_init();
+	nx510j_debug_mark_late(4, 0x54);
 	init_irq_proc();
+	nx510j_debug_mark_late(4, 0x55);
 	do_ctors();
+	nx510j_debug_mark_late(4, 0x56);
 	usermodehelper_enable();
+	nx510j_debug_mark_late(4, 0x57);
+	nx510j_debug_mark_late(4, 0x58);
 	do_initcalls();
+	nx510j_debug_mark_late(4, 0x59);
 	random_int_secret_init();
 }
 
@@ -830,7 +853,9 @@ static noinline void __init kernel_init_freeable(void);
 
 static int __ref kernel_init(void *unused)
 {
+	nx510j_debug_mark_late(3, 0x40);
 	kernel_init_freeable();
+	nx510j_debug_mark_late(3, 0x41);
 	/* need to finish all async __init code before freeing the memory */
 	async_synchronize_full();
 	free_initmem();
@@ -870,10 +895,12 @@ static int __ref kernel_init(void *unused)
 
 static noinline void __init kernel_init_freeable(void)
 {
+	nx510j_debug_mark_late(3, 0x42);
 	/*
 	 * Wait until kthreadd is all set-up.
 	 */
 	wait_for_completion(&kthreadd_done);
+	nx510j_debug_mark_late(3, 0x43);
 
 	/* Now the scheduler is fully set up and can do blocking allocations */
 	gfp_allowed_mask = __GFP_BITS_MASK;
@@ -888,16 +915,24 @@ static noinline void __init kernel_init_freeable(void)
 	set_cpus_allowed_ptr(current, cpu_all_mask);
 
 	cad_pid = task_pid(current);
+	nx510j_debug_mark_late(3, 0x44);
 
 	smp_prepare_cpus(setup_max_cpus);
+	nx510j_debug_mark_late(3, 0x45);
 
 	do_pre_smp_initcalls();
+	nx510j_debug_mark_late(3, 0x46);
 	lockup_detector_init();
+	nx510j_debug_mark_late(3, 0x47);
 
 	smp_init();
+	nx510j_debug_mark_late(3, 0x48);
 	sched_init_smp();
+	nx510j_debug_mark_late(3, 0x49);
 
+	nx510j_debug_mark_late(3, 0x4a);
 	do_basic_setup();
+	nx510j_debug_mark_late(3, 0x4b);
 
 	/* Open the /dev/console on the rootfs, this should never fail */
 	if (sys_open((const char __user *) "/dev/console", O_RDWR, 0) < 0)
