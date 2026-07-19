@@ -475,7 +475,6 @@ static void msm_summary_irq_handler(struct smp2p_chip_dev *chip,
 static void smp2p_add_irq_domain(struct smp2p_chip_dev *chip,
 	struct device_node *node)
 {
-	int ret;
 	int irq_base;
 
 	/* map GPIO pins to interrupts */
