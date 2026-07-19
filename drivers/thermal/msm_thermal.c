@@ -297,7 +297,7 @@ enum ocr_request {
 	OPTIMUM_CURRENT_NR,
 };
 
-#define __ATTR_RW(attr) __ATTR(attr, 0644, attr##_show, attr##_store)
+#define MSM_ATTR_RW(attr) __ATTR(attr, 0644, attr##_show, attr##_store)
 
 #define SYNC_CORE(_cpu) \
 	(core_ptr && cpus[_cpu].parent_ptr->sync_cluster)
@@ -4706,7 +4706,7 @@ static ssize_t bucket_info_show(
 }
 
 static struct kobj_attribute bucket_info_attr =
-		__ATTR_RW(bucket_info);
+		MSM_ATTR_RW(bucket_info);
 static int msm_thermal_add_bucket_info_nodes(void)
 {
 	struct kobject *module_kobj = NULL;
