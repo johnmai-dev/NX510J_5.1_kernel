@@ -30,6 +30,7 @@
 #include <linux/seq_file.h>
 #include <linux/screen_info.h>
 #include <linux/init.h>
+#include <linux/io.h>
 #include <linux/kexec.h>
 #include <linux/crash_dump.h>
 #include <linux/root_dev.h>
@@ -389,6 +390,24 @@ static void __init request_standard_resources(void)
 
 u64 __cpu_logical_map[NR_CPUS] = { [0 ... NR_CPUS-1] = INVALID_HWID };
 
+#define NX510J_BREADCRUMB_PHYS	0xa00ff000
+#define NX510J_BREADCRUMB_MAGIC	0x4e58333100010000ULL
+#define NX510J_BREADCRUMB_C_SLOT	64
+
+void __init nx510j_debug_mark(u16 stage)
+{
+	void *record;
+
+	record = early_memremap(NX510J_BREADCRUMB_PHYS +
+				NX510J_BREADCRUMB_C_SLOT, sizeof(u64));
+	if (!record)
+		return;
+
+	*(volatile u64 *)record = NX510J_BREADCRUMB_MAGIC | stage;
+	__flush_dcache_area(record, sizeof(u64));
+	early_memunmap(record, sizeof(u64));
+}
+
 void __init __weak init_random_pool(void) { }
 
 void __init setup_arch(char **cmdline_p)
@@ -411,20 +430,28 @@ void __init setup_arch(char **cmdline_p)
 
 	init_mem_pgprot();
 	early_ioremap_init();
+	nx510j_debug_mark(0x10);
 
 	parse_early_param();
+	nx510j_debug_mark(0x11);
 
 	efi_init();
 	arm64_memblock_init();
+	nx510j_debug_mark(0x12);
 
 	paging_init();
+	nx510j_debug_mark(0x13);
 	request_standard_resources();
+	nx510j_debug_mark(0x14);
 
 	efi_idmap_init();
+	nx510j_debug_mark(0x15);
 
 	unflatten_device_tree();
+	nx510j_debug_mark(0x16);
 
 	psci_init();
+	nx510j_debug_mark(0x17);
 
 	cpu_logical_map(0) = read_cpuid_mpidr() & MPIDR_HWID_BITMASK;
 	cpu_read_bootcpu_ops();
@@ -432,6 +459,7 @@ void __init setup_arch(char **cmdline_p)
 	smp_init_cpus();
 	smp_build_mpidr_hash();
 #endif
+	nx510j_debug_mark(0x18);
 
 #ifdef CONFIG_VT
 #if defined(CONFIG_VGA_CONSOLE)
@@ -441,6 +469,7 @@ void __init setup_arch(char **cmdline_p)
 #endif
 #endif
 	init_random_pool();
+	nx510j_debug_mark(0x19);
 }
 
 static int __init arm64_device_init(void)

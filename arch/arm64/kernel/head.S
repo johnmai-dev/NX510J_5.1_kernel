@@ -234,18 +234,42 @@ section_table:
 	.align 5
 #endif
 
+	/*
+	 * NX510J v3.11 early-boot breadcrumb.  The diagnostic DT reserves
+	 * 0x9ff00000..0xa00fffff while ramoops uses only the first MiB.
+	 * D-cache is off here, so a physical store followed by dsb is enough.
+	 * Preserve x0/x21 and all head.S state; x9/x10 are caller-saved scratch.
+	 */
+	.macro	nx510j_early_mark, stage
+	movz	x9, #0xf000
+	movk	x9, #0xa00f, lsl #16
+	movz	x10, #\stage
+	movk	x10, #0x0001, lsl #16
+	movk	x10, #0x3331, lsl #32
+	movk	x10, #0x4e58, lsl #48
+	str	x10, [x9]
+	dsb	sy
+	.endm
+
 ENTRY(stext)
 	mov	x21, x0				// x21=FDT
+	nx510j_early_mark 1
 	bl	el2_setup			// Drop to EL1, w20=cpu_boot_mode
+	nx510j_early_mark 2
 	bl	__calc_phys_offset		// x24=PHYS_OFFSET, x28=PHYS_OFFSET-PAGE_OFFSET
+	nx510j_early_mark 3
 	bl	set_cpu_boot_mode_flag
+	nx510j_early_mark 4
 	mrs	x22, midr_el1			// x22=cpuid
 	mov	x0, x22
 	bl	lookup_processor_type
 	mov	x23, x0				// x23=current cpu_table
 	cbz	x23, __h_error_p		// invalid processor (x23=0)?
+	nx510j_early_mark 5
 	bl	__vet_fdt
+	nx510j_early_mark 6
 	bl	__create_page_tables		// x25=TTBR0, x26=TTBR1
+	nx510j_early_mark 7
 
 
 	/*
@@ -260,6 +284,7 @@ ENTRY(stext)
 	adr	lr, __h_enable_mmu		// return (PIC) address
 	ldr	x12, [x23, #CPU_INFO_SETUP]
 	add	x12, x12, x28			// __virt_to_phys
+	nx510j_early_mark 8
 	br	x12				// initialise processor
 ENDPROC(stext)
 
@@ -273,6 +298,7 @@ ENDPROC(__h_error)
 
 	.align	6
 __h_enable_mmu:
+	nx510j_early_mark 9
 	ldr	x5, =vectors
 	msr	vbar_el1, x5
 	msr	ttbr0_el1, x25			// load TTBR0
@@ -284,6 +310,7 @@ ENDPROC(__h_enable_mmu)
 
 
 __h_turn_mmu_on:
+	nx510j_early_mark 10
 	msr	sctlr_el1, x0
 	isb
 	br	x27

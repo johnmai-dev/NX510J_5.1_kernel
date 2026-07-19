@@ -472,6 +472,8 @@ static void __init mm_init(void)
 	vmalloc_init();
 }
 
+extern void __init nx510j_debug_mark(u16 stage);
+
 asmlinkage void __init start_kernel(void)
 {
 	char * command_line;
@@ -498,6 +500,7 @@ asmlinkage void __init start_kernel(void)
 	page_address_init();
 	pr_notice("%s", linux_banner);
 	setup_arch(&command_line);
+	nx510j_debug_mark(0x20);
 	/*
 	 * Set up the the initial canary ASAP:
 	 */
@@ -508,6 +511,7 @@ asmlinkage void __init start_kernel(void)
 	setup_nr_cpu_ids();
 	setup_per_cpu_areas();
 	smp_prepare_boot_cpu();	/* arch-specific boot-cpu hooks */
+	nx510j_debug_mark(0x21);
 
 	build_all_zonelists(NULL, NULL);
 	page_alloc_init();
@@ -517,6 +521,7 @@ asmlinkage void __init start_kernel(void)
 	parse_args("Booting kernel", static_command_line, __start___param,
 		   __stop___param - __start___param,
 		   -1, -1, &unknown_bootoption);
+	nx510j_debug_mark(0x22);
 
 	jump_label_init();
 
@@ -530,6 +535,7 @@ asmlinkage void __init start_kernel(void)
 	sort_main_extable();
 	trap_init();
 	mm_init();
+	nx510j_debug_mark(0x23);
 
 	/*
 	 * Set up the scheduler prior starting any interrupts (such as the
@@ -537,6 +543,7 @@ asmlinkage void __init start_kernel(void)
 	 * time - but meanwhile we still have a functioning scheduler.
 	 */
 	sched_init();
+	nx510j_debug_mark(0x24);
 	/*
 	 * Disable preemption - early bootup scheduling is extremely
 	 * fragile until we cpu_idle() for the first time.
@@ -558,12 +565,14 @@ asmlinkage void __init start_kernel(void)
 	softirq_init();
 	timekeeping_init();
 	time_init();
+	nx510j_debug_mark(0x25);
 	sched_clock_postinit();
 	profile_init();
 	call_function_init();
 	WARN(!irqs_disabled(), "Interrupts were enabled early\n");
 	early_boot_irqs_disabled = false;
 	local_irq_enable();
+	nx510j_debug_mark(0x26);
 
 	kmem_cache_init_late();
 
@@ -573,6 +582,7 @@ asmlinkage void __init start_kernel(void)
 	 * this. But we do want output early, in case something goes wrong.
 	 */
 	console_init();
+	nx510j_debug_mark(0x27);
 	if (panic_later)
 		panic(panic_later, panic_param);
 
@@ -644,6 +654,7 @@ asmlinkage void __init start_kernel(void)
 	}
 
 	ftrace_init();
+	nx510j_debug_mark(0x28);
 
 	/* Do the rest non-__init'ed, we're now alive */
 	rest_init();
