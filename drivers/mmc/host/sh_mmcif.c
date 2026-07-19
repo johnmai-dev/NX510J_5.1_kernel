@@ -1244,8 +1244,7 @@ static irqreturn_t sh_mmcif_intr(int irq, void *dev_id)
 	u32 state;
 
 	state = sh_mmcif_readl(host->addr, MMCIF_CE_INT);
-	sh_mmcif_writel(host->addr, MMCIF_CE_INT,
-			~(state & sh_mmcif_readl(host->addr, MMCIF_CE_INT_MASK)));
+	sh_mmcif_writel(host->addr, MMCIF_CE_INT, ~state);
 	sh_mmcif_bitclr(host, MMCIF_CE_INT_MASK, state & MASK_CLEAN);
 
 	if (state & ~MASK_CLEAN)
@@ -1370,11 +1369,7 @@ static int sh_mmcif_probe(struct platform_device *pdev)
 		ret = -ENOMEM;
 		goto ealloch;
 	}
-
-	ret = mmc_of_parse(mmc);
-	if (ret < 0)
-		goto eofparse;
-
+	mmc_of_parse(mmc);
 	host		= mmc_priv(mmc);
 	host->mmc	= mmc;
 	host->addr	= reg;
@@ -1469,7 +1464,6 @@ eclkupdate:
 	clk_put(host->hclk);
 eclkget:
 	pm_runtime_disable(&pdev->dev);
-eofparse:
 	mmc_free_host(mmc);
 ealloch:
 	iounmap(reg);
@@ -1506,6 +1500,8 @@ static int sh_mmcif_remove(struct platform_device *pdev)
 	free_irq(irq[0], host);
 	if (irq[1] >= 0)
 		free_irq(irq[1], host);
+
+	platform_set_drvdata(pdev, NULL);
 
 	clk_disable(host->hclk);
 	mmc_free_host(host->mmc);
