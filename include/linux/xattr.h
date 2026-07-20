@@ -35,7 +35,7 @@ struct xattr_handler {
 const char *xattr_full_name(const struct xattr_handler *, const char *);
 
 struct xattr {
-	char *name;
+	const char *name;
 	void *value;
 	size_t value_len;
 };

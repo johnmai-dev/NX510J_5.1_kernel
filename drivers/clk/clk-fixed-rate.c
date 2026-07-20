@@ -104,6 +104,7 @@ struct clk *clk_register_fixed_rate(struct device *dev, const char *name,
 	return clk_register_fixed_rate_with_accuracy(dev, name, parent_name,
 						     flags, fixed_rate, 0);
 }
+EXPORT_SYMBOL_GPL(clk_register_fixed_rate);
 
 #ifdef CONFIG_OF
 /**

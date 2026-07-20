@@ -77,10 +77,7 @@ struct usb_serial_port {
 	struct usb_serial	*serial;
 	struct tty_port		port;
 	spinlock_t		lock;
-	union {
-		u32			minor;
-		u32			number; /* v3.10 vendor ABI alias */
-	};
+	u32			minor;
 	u8			port_number;
 
 	unsigned char		*interrupt_in_buffer;
@@ -160,7 +157,6 @@ struct usb_serial {
 	unsigned char			suspending:1;
 	unsigned char			attached:1;
 	unsigned char			minors_reserved:1;
-	u32				minor; /* first port, v3.10 vendor ABI */
 	unsigned char			num_ports;
 	unsigned char			num_port_pointers;
 	char				num_interrupt_in;

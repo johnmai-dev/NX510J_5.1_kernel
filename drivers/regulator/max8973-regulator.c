@@ -543,7 +543,7 @@ static int max8973_probe(struct i2c_client *client,
 	unsigned int chip_id;
 	int ret;
 
-	pdata = client->dev.platform_data;
+	pdata = dev_get_platdata(&client->dev);
 
 	if (!pdata && client->dev.of_node) {
 		pdata = max8973_parse_dt(&client->dev);

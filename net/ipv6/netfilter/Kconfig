@@ -250,17 +250,18 @@ config IP6_NF_TARGET_REJECT
 
 	  To compile it as a module, choose M here.  If unsure, say N.
 
-config IP6_NF_TARGET_REJECT_SKERR
-	bool "Force socket error when rejecting with icmp*"
-	depends on IP6_NF_TARGET_REJECT
-	default n
+config IP6_NF_TARGET_SYNPROXY
+	tristate "SYNPROXY target support"
+	depends on NF_CONNTRACK && NETFILTER_ADVANCED
+	select NETFILTER_SYNPROXY
+	select SYN_COOKIES
 	help
-          This option enables turning a "--reject-with icmp*" into a matching
-          socket error also.
-	  The REJECT target normally allows sending an ICMP message. But it
-          leaves the local socket unaware of any ingress rejects.
+	  The SYNPROXY target allows you to intercept TCP connections and
+	  establish them using syncookies before they are passed on to the
+	  server. This allows to avoid conntrack and server resource usage
+	  during SYN-flood attacks.
 
-	  If unsure, say N.
+	  To compile it as a module, choose M here. If unsure, say N.
 
 config IP6_NF_MANGLE
 	tristate "Packet mangling"

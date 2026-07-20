@@ -83,6 +83,8 @@ static inline void init_completion(struct completion *x)
  * This inline function should be used to reinitialize a completion structure so it can
  * be reused. This is especially important after complete_all() is used.
  */
+#define INIT_COMPLETION(x) reinit_completion(&(x))
+
 static inline void reinit_completion(struct completion *x)
 {
 	x->done = 0;

@@ -50,6 +50,7 @@
 #include <linux/errno.h>
 #include <linux/atomic.h>
 #include <linux/clk.h>
+#include <linux/pinctrl/consumer.h>
 #endif
 
 /* Configuration file */

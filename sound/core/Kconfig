@@ -12,6 +12,9 @@ config SND_PCM_ELD
 config SND_PCM_IEC958
 	bool
 
+config SND_DMAENGINE_PCM
+	tristate
+
 config SND_HWDEP
 	tristate
 
@@ -166,7 +169,6 @@ config SND_SEQ_RTCTIMER_DEFAULT
 
 config SND_DYNAMIC_MINORS
 	bool "Dynamic device file minor numbers"
-	default y if SND_OMAP_SOC_ABE_DSP
 	help
 	  If you say Y here, the minor numbers of ALSA device files in
 	  /dev/snd/ are allocated dynamically.  This allows you to have

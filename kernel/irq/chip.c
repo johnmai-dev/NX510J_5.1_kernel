@@ -331,7 +331,6 @@ void handle_nested_irq(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
 	struct irqaction *action;
-	int mask_this_irq = 0;
 	irqreturn_t action_ret;
 
 	might_sleep();
@@ -343,7 +342,6 @@ void handle_nested_irq(unsigned int irq)
 	action = desc->action;
 	if (unlikely(!action || irqd_irq_disabled(&desc->irq_data))) {
 		desc->istate |= IRQS_PENDING;
-		mask_this_irq = 1;
 		goto out_unlock;
 	}
 
@@ -360,11 +358,6 @@ void handle_nested_irq(unsigned int irq)
 
 out_unlock:
 	raw_spin_unlock_irq(&desc->lock);
-	if (unlikely(mask_this_irq)) {
-		chip_bus_lock(desc);
-		mask_irq(desc);
-		chip_bus_sync_unlock(desc);
-	}
 }
 EXPORT_SYMBOL_GPL(handle_nested_irq);
 
@@ -545,8 +538,7 @@ void handle_fasteoi_irq(struct irq_desc *desc)
 	 * then mask it and get out of here:
 	 */
 	if (unlikely(!desc->action || irqd_irq_disabled(&desc->irq_data))) {
-		if (!irq_settings_is_level(desc))
-			desc->istate |= IRQS_PENDING;
+		desc->istate |= IRQS_PENDING;
 		mask_irq(desc);
 		goto out;
 	}

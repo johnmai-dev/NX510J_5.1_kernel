@@ -102,12 +102,6 @@ struct usb_phy {
 	/* enable/disable VBUS */
 	int	(*set_vbus)(struct usb_phy *x, int on);
 
-	/* set additional settings parameters post-init */
-	int	(*set_params)(struct usb_phy *x);
-
-	/* do additional settings after complete initialization */
-	int	(*post_init)(struct usb_phy *x);
-
 	/* effective for B devices, ignored for A-peripheral */
 	int	(*set_power)(struct usb_phy *x,
 				unsigned mA);
@@ -128,9 +122,6 @@ struct usb_phy {
 			enum usb_device_speed speed);
 	int	(*notify_disconnect)(struct usb_phy *x,
 			enum usb_device_speed speed);
-
-	/* reset the PHY clocks */
-	int	(*reset)(struct usb_phy *x);
 };
 
 /**
@@ -203,33 +194,6 @@ usb_phy_vbus_off(struct usb_phy *x)
 		return 0;
 
 	return x->set_vbus(x, false);
-}
-
-static inline int
-usb_phy_set_params(struct usb_phy *x)
-{
-	if (x && x->set_params)
-		return x->set_params(x);
-
-	return 0;
-}
-
-static inline int
-usb_phy_post_init(struct usb_phy *x)
-{
-	if (x && x->post_init)
-		return x->post_init(x);
-
-	return 0;
-}
-
-static inline int
-usb_phy_reset(struct usb_phy *x)
-{
-	if (x && x->reset)
-		return x->reset(x);
-
-	return 0;
 }
 
 /* for usb host and peripheral controller drivers */

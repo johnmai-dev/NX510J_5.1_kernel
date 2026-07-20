@@ -19,7 +19,7 @@
  * 'phy-connection-type', and return its index in phy_modes table, or errno in
  * error case.
  */
-const int of_get_phy_mode(struct device_node *np)
+int of_get_phy_mode(struct device_node *np)
 {
 	const char *pm;
 	int err, i;

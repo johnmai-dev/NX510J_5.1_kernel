@@ -223,18 +223,8 @@ static unsigned long jiffies_min_age;
 static unsigned long jiffies_last_scan;
 /* delay between automatic memory scannings */
 static signed long jiffies_scan_wait;
-
-/* Enables or disables the task stacks scanning.
- * Set to 1 if at compile time we want it enabled.
- * Else set to 0 to have it disabled by default.
- * This can be enabled by writing to "stack=on" using
- * kmemleak debugfs entry.*/
-#ifdef CONFIG_DEBUG_TASK_STACK_SCAN_OFF
-static int kmemleak_stack_scan;
-#else
+/* enables or disables the task stacks scanning */
 static int kmemleak_stack_scan = 1;
-#endif
-
 /* protects the memory scanning, parameters and debug/kmemleak file access */
 static DEFINE_MUTEX(scan_mutex);
 /* setting kmemleak=on, will set this var, skipping the disable */
@@ -1744,7 +1734,7 @@ static ssize_t kmemleak_write(struct file *file, const char __user *user_buf,
 	else if (strncmp(buf, "scan=", 5) == 0) {
 		unsigned long secs;
 
-		ret = strict_strtoul(buf + 5, 0, &secs);
+		ret = kstrtoul(buf + 5, 0, &secs);
 		if (ret < 0)
 			goto out;
 		stop_scan_thread();

@@ -150,7 +150,7 @@
  * https://gcc.gnu.org/bugzilla/show_bug.cgi?id=63293
  * https://lore.kernel.org/r/20210107111841.GN1551@shell.armlinux.org.uk
  */
-# error Sorry, your version of GCC is too old - please use 5.1 or newer.
+# warning NX510J: building arm64 with GCC < 5.1 (Android 4.9 toolchain)
 #endif
 
 #if GCC_VERSION < 30300

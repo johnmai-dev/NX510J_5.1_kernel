@@ -33,7 +33,6 @@
 #include <sound/pcm.h>
 
 struct snd_compr_ops;
-struct snd_pcm_substream;
 
 /**
  * struct snd_compr_runtime: runtime stream description
@@ -60,7 +59,6 @@ struct snd_compr_runtime {
 	u64 total_bytes_available;
 	u64 total_bytes_transferred;
 	wait_queue_head_t sleep;
-	struct snd_pcm_substream *fe_substream;
 	void *private_data;
 };
 
@@ -86,7 +84,6 @@ struct snd_compr_stream {
 	bool next_track;
 	bool partial_drain;
 	void *private_data;
-	struct snd_soc_pcm_runtime *be;
 };
 
 /**
@@ -164,7 +161,6 @@ int snd_compress_register(struct snd_compr *device);
 int snd_compress_deregister(struct snd_compr *device);
 int snd_compress_new(struct snd_card *card, int device,
 			int type, struct snd_compr *compr);
-void snd_compress_free(struct snd_card *card, struct snd_compr *compr);
 
 /* dsp driver callback apis
  * For playback: driver should call snd_compress_fragment_elapsed() to let the

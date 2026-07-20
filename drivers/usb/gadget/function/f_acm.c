@@ -5,7 +5,6 @@
  * Copyright (C) 2008 by David Brownell
  * Copyright (C) 2008 by Nokia Corporation
  * Copyright (C) 2009 by Samsung Electronics
- * Copyright (c) 2011, 2014 The Linux Foundation. All rights reserved.
  * Author: Michal Nazarewicz (mina86@mina86.com)
  *
  * This software is distributed under the terms of the GNU General
@@ -21,9 +20,7 @@
 #include <linux/device.h>
 #include <linux/err.h>
 
-#include "usb_gadget_xport.h"
 #include "u_serial.h"
-#include "gadget_chips.h"
 
 
 /*
@@ -47,7 +44,6 @@ struct f_acm {
 	struct gserial			port;
 	u8				ctrl_id, data_id;
 	u8				port_num;
-	enum transport_type		transport;
 
 	u8				pending;
 
@@ -78,19 +74,6 @@ struct f_acm {
 #define ACM_CTRL_DCD		(1 << 0)
 };
 
-static unsigned int no_acm_tty_ports;
-static unsigned int no_acm_smd_ports;
-static unsigned int nr_acm_ports;
-static unsigned int acm_next_free_port;
-
-#define GSERIAL_NO_PORTS 4
-
-static struct acm_port_info {
-	enum transport_type	transport;
-	unsigned		port_num;
-	unsigned char		client_port_num;
-} gacm_ports[GSERIAL_NO_PORTS];
-
 static inline struct f_acm *func_to_acm(struct usb_function *f)
 {
 	return container_of(f, struct f_acm, port.func);
@@ -101,87 +84,6 @@ static inline struct f_acm *port_to_acm(struct gserial *p)
 	return container_of(p, struct f_acm, port);
 }
 
-int acm_port_setup(struct usb_configuration *c)
-{
-	int ret = 0, i;
-
-	pr_debug("%s: no_acm_tty_ports:%u nr_acm_ports:%u\n",
-			__func__, no_acm_tty_ports, nr_acm_ports);
-
-	if (no_acm_tty_ports) {
-		for (i = 0; i < no_acm_tty_ports; i++) {
-			ret = gserial_alloc_line(
-					&gacm_ports[i].client_port_num);
-			if (ret)
-				return ret;
-		}
-	}
-	if (no_acm_smd_ports)
-		ret = gsmd_setup(c->cdev->gadget, no_acm_smd_ports);
-
-	return ret;
-}
-
-void acm_port_cleanup(void)
-{
-	int i;
-
-	for (i = 0; i < no_acm_tty_ports; i++)
-		gserial_free_line(gacm_ports[i].client_port_num);
-}
-
-static int acm_port_connect(struct f_acm *acm)
-{
-	unsigned port_num;
-
-	port_num = gacm_ports[acm->port_num].client_port_num;
-
-
-	pr_debug("%s: transport:%s f_acm:%p gserial:%p port_num:%d cl_port_no:%d\n",
-			__func__, xport_to_str(acm->transport),
-			acm, &acm->port, acm->port_num, port_num);
-
-	switch (acm->transport) {
-	case USB_GADGET_XPORT_TTY:
-		gserial_connect(&acm->port, port_num);
-		break;
-	case USB_GADGET_XPORT_SMD:
-		gsmd_connect(&acm->port, port_num);
-		break;
-	default:
-		pr_err("%s: Un-supported transport: %s\n", __func__,
-				xport_to_str(acm->transport));
-		return -ENODEV;
-	}
-
-	return 0;
-}
-
-static int acm_port_disconnect(struct f_acm *acm)
-{
-	unsigned port_num;
-
-	port_num = gacm_ports[acm->port_num].client_port_num;
-
-	pr_debug("%s: transport:%s f_acm:%p gserial:%p port_num:%d cl_pno:%d\n",
-			__func__, xport_to_str(acm->transport),
-			acm, &acm->port, acm->port_num, port_num);
-
-	switch (acm->transport) {
-	case USB_GADGET_XPORT_TTY:
-		gserial_disconnect(&acm->port);
-		break;
-	case USB_GADGET_XPORT_SMD:
-		gsmd_disconnect(&acm->port, port_num);
-		break;
-	default:
-		pr_err("%s: Un-supported transport:%s\n", __func__,
-				xport_to_str(acm->transport));
-		return -ENODEV;
-	}
-
-	return 0;
-}
 /*-------------------------------------------------------------------------*/
 
 /* notification endpoint uses smallish and infrequent fixed-size messages */
@@ -410,15 +312,15 @@ static void acm_complete_set_line_coding(struct usb_ep *ep,
 	struct usb_composite_dev *cdev = acm->port.func.config->cdev;
 
 	if (req->status != 0) {
-		DBG(cdev, "acm ttyGS%d completion, err %d\n",
-				acm->port_num, req->status);
+		dev_dbg(&cdev->gadget->dev, "acm ttyGS%d completion, err %d\n",
+			acm->port_num, req->status);
 		return;
 	}
 
 	/* normal completion */
 	if (req->actual != sizeof(acm->port_line_coding)) {
-		DBG(cdev, "acm ttyGS%d short resp, len %d\n",
-				acm->port_num, req->actual);
+		dev_dbg(&cdev->gadget->dev, "acm ttyGS%d short resp, len %d\n",
+			acm->port_num, req->actual);
 		usb_ep_set_halt(ep);
 	} else {
 		struct usb_cdc_line_coding	*value = req->buf;
@@ -490,27 +392,20 @@ static int acm_setup(struct usb_function *f, const struct usb_ctrlrequest *ctrl)
 		 * that bit, we should return to that no-flow state.
 		 */
 		acm->port_handshake_bits = w_value;
-		pr_debug("%s: USB_CDC_REQ_SET_CONTROL_LINE_STATE: DTR:%d RST:%d\n",
-				__func__, w_value & ACM_CTRL_DTR ? 1 : 0,
-				w_value & ACM_CTRL_RTS ? 1 : 0);
-		if (acm->port.notify_modem) {
-			unsigned port_num =
-				gacm_ports[acm->port_num].client_port_num;
-
-			acm->port.notify_modem(&acm->port, port_num, w_value);
-		}
 		break;
 
 	default:
 invalid:
-		VDBG(cdev, "invalid control req%02x.%02x v%04x i%04x l%d\n",
-			ctrl->bRequestType, ctrl->bRequest,
-			w_value, w_index, w_length);
+		dev_vdbg(&cdev->gadget->dev,
+			 "invalid control req%02x.%02x v%04x i%04x l%d\n",
+			 ctrl->bRequestType, ctrl->bRequest,
+			 w_value, w_index, w_length);
 	}
 
 	/* respond with data transfer or status phase? */
 	if (value >= 0) {
-		DBG(cdev, "acm ttyGS%d req%02x.%02x v%04x i%04x l%d\n",
+		dev_dbg(&cdev->gadget->dev,
+			"acm ttyGS%d req%02x.%02x v%04x i%04x l%d\n",
 			acm->port_num, ctrl->bRequestType, ctrl->bRequest,
 			w_value, w_index, w_length);
 		req->zero = 0;
@@ -533,25 +428,25 @@ static int acm_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 	/* we know alt == 0, so this is an activation or a reset */
 
 	if (intf == acm->ctrl_id) {
-		if (acm->notify->driver_data) {
-			VDBG(cdev, "reset acm control interface %d\n", intf);
-			usb_ep_disable(acm->notify);
-		}
+		dev_vdbg(&cdev->gadget->dev,
+				"reset acm control interface %d\n", intf);
+		usb_ep_disable(acm->notify);
 
 		if (!acm->notify->desc)
 			if (config_ep_by_speed(cdev->gadget, f, acm->notify))
 				return -EINVAL;
 
 		usb_ep_enable(acm->notify);
-		acm->notify->driver_data = acm;
 
 	} else if (intf == acm->data_id) {
-		if (acm->port.in->driver_data) {
-			DBG(cdev, "reset acm ttyGS%d\n", acm->port_num);
-			acm_port_disconnect(acm);
+		if (acm->notify->enabled) {
+			dev_dbg(&cdev->gadget->dev,
+				"reset acm ttyGS%d\n", acm->port_num);
+			gserial_disconnect(&acm->port);
 		}
 		if (!acm->port.in->desc || !acm->port.out->desc) {
-			DBG(cdev, "activate acm ttyGS%d\n", acm->port_num);
+			dev_dbg(&cdev->gadget->dev,
+				"activate acm ttyGS%d\n", acm->port_num);
 			if (config_ep_by_speed(cdev->gadget, f,
 					       acm->port.in) ||
 			    config_ep_by_speed(cdev->gadget, f,
@@ -561,7 +456,7 @@ static int acm_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
 				return -EINVAL;
 			}
 		}
-		acm_port_connect(acm);
+		gserial_connect(&acm->port, acm->port_num);
 
 	} else
 		return -EINVAL;
@@ -574,10 +469,9 @@ static void acm_disable(struct usb_function *f)
 	struct f_acm	*acm = func_to_acm(f);
 	struct usb_composite_dev *cdev = f->config->cdev;
 
-	DBG(cdev, "acm ttyGS%d deactivated\n", acm->port_num);
-	acm_port_disconnect(acm);
+	dev_dbg(&cdev->gadget->dev, "acm ttyGS%d deactivated\n", acm->port_num);
+	gserial_disconnect(&acm->port);
 	usb_ep_disable(acm->notify);
-	acm->notify->driver_data = NULL;
 }
 
 /*-------------------------------------------------------------------------*/
@@ -645,8 +539,8 @@ static int acm_notify_serial_state(struct f_acm *acm)
 
 	spin_lock(&acm->lock);
 	if (acm->notify_req) {
-		DBG(cdev, "acm ttyGS%d serial state %04x\n",
-				acm->port_num, acm->serial_state);
+		dev_dbg(&cdev->gadget->dev, "acm ttyGS%d serial state %04x\n",
+			acm->port_num, acm->serial_state);
 		serial_state = cpu_to_le16(acm->serial_state);
 		status = acm_cdc_notify(acm, USB_CDC_NOTIFY_SERIAL_STATE,
 				0, &serial_state, sizeof(acm->serial_state));
@@ -708,15 +602,6 @@ static int acm_send_break(struct gserial *port, int duration)
 	return acm_notify_serial_state(acm);
 }
 
-static int acm_send_modem_ctrl_bits(struct gserial *port, int ctrl_bits)
-{
-	struct f_acm *acm = port_to_acm(port);
-
-	acm->serial_state = ctrl_bits;
-
-	return acm_notify_serial_state(acm);
-}
-
 /*-------------------------------------------------------------------------*/
 
 /* ACM function driver setup/binding */
@@ -768,19 +653,16 @@ acm_bind(struct usb_configuration *c, struct usb_function *f)
 	if (!ep)
 		goto fail;
 	acm->port.in = ep;
-	ep->driver_data = cdev;	/* claim */
 
 	ep = usb_ep_autoconfig(cdev->gadget, &acm_fs_out_desc);
 	if (!ep)
 		goto fail;
 	acm->port.out = ep;
-	ep->driver_data = cdev;	/* claim */
 
 	ep = usb_ep_autoconfig(cdev->gadget, &acm_fs_notify_desc);
 	if (!ep)
 		goto fail;
 	acm->notify = ep;
-	ep->driver_data = cdev;	/* claim */
 
 	/* allocate notification */
 	acm->notify_req = gs_alloc_req(ep,
@@ -809,25 +691,18 @@ acm_bind(struct usb_configuration *c, struct usb_function *f)
 	if (status)
 		goto fail;
 
-	DBG(cdev, "acm ttyGS%d: %s speed IN/%s OUT/%s NOTIFY/%s\n",
-			acm->port_num,
-			gadget_is_superspeed(c->cdev->gadget) ? "super" :
-			gadget_is_dualspeed(c->cdev->gadget) ? "dual" : "full",
-			acm->port.in->name, acm->port.out->name,
-			acm->notify->name);
+	dev_dbg(&cdev->gadget->dev,
+		"acm ttyGS%d: %s speed IN/%s OUT/%s NOTIFY/%s\n",
+		acm->port_num,
+		gadget_is_superspeed(c->cdev->gadget) ? "super" :
+		gadget_is_dualspeed(c->cdev->gadget) ? "dual" : "full",
+		acm->port.in->name, acm->port.out->name,
+		acm->notify->name);
 	return 0;
 
 fail:
 	if (acm->notify_req)
 		gs_free_req(acm->notify, acm->notify_req);
-
-	/* we might as well release our claims on endpoints */
-	if (acm->notify)
-		acm->notify->driver_data = NULL;
-	if (acm->port.out)
-		acm->port.out->driver_data = NULL;
-	if (acm->port.in)
-		acm->port.in->driver_data = NULL;
 
 	ERROR(cdev, "%s/%p: can't bind, err %d\n", f->name, f, status);
 
@@ -849,7 +724,6 @@ static void acm_free_func(struct usb_function *f)
 	struct f_acm		*acm = func_to_acm(f);
 
 	kfree(acm);
-	acm_next_free_port--;
 }
 
 static struct usb_function *acm_alloc_func(struct usb_function_instance *fi)
@@ -861,18 +735,11 @@ static struct usb_function *acm_alloc_func(struct usb_function_instance *fi)
 	if (!acm)
 		return ERR_PTR(-ENOMEM);
 
-	opts = container_of(fi, struct f_serial_opts, func_inst);
-
 	spin_lock_init(&acm->lock);
 
-	if (nr_acm_ports)
-		opts->port_num = acm_next_free_port++;
-
-	acm->transport = gacm_ports[opts->port_num].transport;
 	acm->port.connect = acm_connect;
 	acm->port.disconnect = acm_disconnect;
 	acm->port.send_break = acm_send_break;
-	acm->port.send_modem_ctrl_bits = acm_send_modem_ctrl_bits;
 
 	acm->port.func.name = "acm";
 	acm->port.func.strings = acm_strings;
@@ -882,6 +749,7 @@ static struct usb_function *acm_alloc_func(struct usb_function_instance *fi)
 	acm->port.func.setup = acm_setup;
 	acm->port.func.disable = acm_disable;
 
+	opts = container_of(fi, struct f_serial_opts, func_inst);
 	acm->port_num = opts->port_num;
 	acm->port.func.unbind = acm_unbind;
 	acm->port.func.free_func = acm_free_func;
@@ -895,21 +763,6 @@ static inline struct f_serial_opts *to_f_serial_opts(struct config_item *item)
 			func_inst.group);
 }
 
-CONFIGFS_ATTR_STRUCT(f_serial_opts);
-static ssize_t f_acm_attr_show(struct config_item *item,
-				 struct configfs_attribute *attr,
-				 char *page)
-{
-	struct f_serial_opts *opts = to_f_serial_opts(item);
-	struct f_serial_opts_attribute *f_serial_opts_attr =
-		container_of(attr, struct f_serial_opts_attribute, attr);
-	ssize_t ret = 0;
-
-	if (f_serial_opts_attr->show)
-		ret = f_serial_opts_attr->show(opts, page);
-	return ret;
-}
-
 static void acm_attr_release(struct config_item *item)
 {
 	struct f_serial_opts *opts = to_f_serial_opts(item);
@@ -919,20 +772,17 @@ static void acm_attr_release(struct config_item *item)
 
 static struct configfs_item_operations acm_item_ops = {
 	.release                = acm_attr_release,
-	.show_attribute		= f_acm_attr_show,
 };
 
-static ssize_t f_acm_port_num_show(struct f_serial_opts *opts, char *page)
+static ssize_t f_acm_port_num_show(struct config_item *item, char *page)
 {
-	return sprintf(page, "%u\n", opts->port_num);
+	return sprintf(page, "%u\n", to_f_serial_opts(item)->port_num);
 }
 
-static struct f_serial_opts_attribute f_acm_port_num =
-	__CONFIGFS_ATTR_RO(port_num, f_acm_port_num_show);
-
+CONFIGFS_ATTR_RO(f_acm_, port_num);
 
 static struct configfs_attribute *acm_attrs[] = {
-	&f_acm_port_num.attr,
+	&f_acm_attr_port_num,
 	NULL,
 };
 
@@ -947,9 +797,7 @@ static void acm_free_instance(struct usb_function_instance *fi)
 	struct f_serial_opts *opts;
 
 	opts = container_of(fi, struct f_serial_opts, func_inst);
-	if (!nr_acm_ports)
-		gserial_free_line(opts->port_num);
-
+	gserial_free_line(opts->port_num);
 	kfree(opts);
 }
 
@@ -962,12 +810,10 @@ static struct usb_function_instance *acm_alloc_instance(void)
 	if (!opts)
 		return ERR_PTR(-ENOMEM);
 	opts->func_inst.free_func_inst = acm_free_instance;
-	if (!nr_acm_ports) {
-		ret = gserial_alloc_line(&opts->port_num);
-		if (ret) {
-			kfree(opts);
-			return ERR_PTR(ret);
-		}
+	ret = gserial_alloc_line(&opts->port_num);
+	if (ret) {
+		kfree(opts);
+		return ERR_PTR(ret);
 	}
 	config_group_init_type_name(&opts->func_inst.group, "",
 			&acm_func_type);
@@ -975,39 +821,3 @@ static struct usb_function_instance *acm_alloc_instance(void)
 }
 DECLARE_USB_FUNCTION_INIT(acm, acm_alloc_instance, acm_alloc_func);
 MODULE_LICENSE("GPL");
-
-/**
- * acm_init_port - bind a acm_port to its transport
- */
-int acm_init_port(int port_num, const char *name)
-{
-	enum transport_type transport;
-
-	if (port_num >= GSERIAL_NO_PORTS)
-		return -ENODEV;
-
-	transport = str_to_xport(name);
-	pr_debug("%s, port:%d, transport:%s\n", __func__,
-			port_num, xport_to_str(transport));
-
-	gacm_ports[port_num].transport = transport;
-	gacm_ports[port_num].port_num = port_num;
-
-	switch (transport) {
-	case USB_GADGET_XPORT_TTY:
-		no_acm_tty_ports++;
-		break;
-	case USB_GADGET_XPORT_SMD:
-		gacm_ports[port_num].client_port_num = no_acm_smd_ports;
-		no_acm_smd_ports++;
-		break;
-	default:
-		pr_err("%s: Un-supported transport transport: %u\n",
-				__func__, gacm_ports[port_num].transport);
-		return -ENODEV;
-	}
-
-	nr_acm_ports++;
-
-	return 0;
-}

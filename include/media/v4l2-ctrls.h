@@ -35,7 +35,6 @@ struct v4l2_subdev;
 struct v4l2_subscribed_event;
 struct v4l2_fh;
 struct poll_table_struct;
-struct file;
 
 /**
  * union v4l2_ctrl_ptr - A pointer to a control value.

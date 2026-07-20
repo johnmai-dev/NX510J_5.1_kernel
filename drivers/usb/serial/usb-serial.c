@@ -102,7 +102,6 @@ static int allocate_minors(struct usb_serial *serial, int num_ports)
 		port->minor = minor;
 		port->port_number = i;
 	}
-	serial->minor = serial->port[0]->minor;
 	serial->minors_reserved = 1;
 	mutex_unlock(&table_lock);
 	return 0;
@@ -679,20 +678,10 @@ static int serial_port_carrier_raised(struct tty_port *port)
 static void serial_port_dtr_rts(struct tty_port *port, int on)
 {
 	struct usb_serial_port *p = container_of(port, struct usb_serial_port, port);
-	struct usb_serial *serial = p->serial;
-	struct usb_serial_driver *drv = serial->type;
+	struct usb_serial_driver *drv = p->serial->type;
 
-	if (!drv->dtr_rts)
-		return;
-	/*
-	 * Work-around bug in the tty-layer which can result in dtr_rts
-	 * being called after a disconnect (and tty_unregister_device
-	 * has returned). Remove once bug has been squashed.
-	 */
-	mutex_lock(&serial->disc_mutex);
-	if (!serial->disconnected)
+	if (drv->dtr_rts)
 		drv->dtr_rts(p, on);
-	mutex_unlock(&serial->disc_mutex);
 }
 
 static ssize_t port_number_show(struct device *dev,

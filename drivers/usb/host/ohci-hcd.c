@@ -988,8 +988,8 @@ static void ohci_stop (struct usb_hcd *hcd)
 		flush_work(&ohci->nec_work);
 	del_timer_sync(&ohci->io_watchdog);
 
-	ohci_usb_reset (ohci);
 	ohci_writel (ohci, OHCI_INTR_MIE, &ohci->regs->intrdisable);
+	ohci_usb_reset(ohci);
 	free_irq(hcd->irq, hcd);
 	hcd->irq = 0;
 

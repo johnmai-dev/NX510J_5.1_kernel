@@ -185,6 +185,8 @@ static inline bool memblock_is_mirror(struct memblock_region *m)
 }
 
 #ifdef CONFIG_HAVE_MEMBLOCK_NODE_MAP
+int memblock_search_pfn_nid(unsigned long pfn, unsigned long *start_pfn,
+			    unsigned long  *end_pfn);
 void __next_mem_pfn_range(int *idx, int nid, unsigned long *out_start_pfn,
 			  unsigned long *out_end_pfn, int *out_nid);
 
@@ -318,7 +320,6 @@ phys_addr_t memblock_end_of_DRAM(void);
 void memblock_enforce_memory_limit(phys_addr_t memory_limit);
 int memblock_is_memory(phys_addr_t addr);
 int memblock_is_region_memory(phys_addr_t base, phys_addr_t size);
-int memblock_overlaps_memory(phys_addr_t base, phys_addr_t size);
 int memblock_is_reserved(phys_addr_t addr);
 bool memblock_is_region_reserved(phys_addr_t base, phys_addr_t size);
 
@@ -389,12 +390,6 @@ static inline unsigned long memblock_region_reserved_end_pfn(const struct memblo
 	for (region = memblock.memblock_type.regions;				\
 	     region < (memblock.memblock_type.regions + memblock.memblock_type.cnt);	\
 	     region++)
-
-#define for_each_memblock_rev(memblock_type, region)	\
-	for (region = memblock.memblock_type.regions + \
-			memblock.memblock_type.cnt - 1;	\
-	     region >= memblock.memblock_type.regions;	\
-	     region--)
 
 
 #ifdef CONFIG_ARCH_DISCARD_MEMBLOCK
