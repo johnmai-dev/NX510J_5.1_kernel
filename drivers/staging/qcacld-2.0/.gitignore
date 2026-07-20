@@ -1,0 +1,7 @@
+/Module.symvers
+/build-*.log
+/build-*.status
+/modules.order
+/wlan.ko
+/wlan.mod.c
+/wlan.o
