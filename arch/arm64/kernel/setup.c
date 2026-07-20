@@ -30,6 +30,8 @@
 #include <linux/bootmem.h>
 #include <linux/screen_info.h>
 #include <linux/init.h>
+#include <linux/io.h>
+#include <asm/early_ioremap.h>
 #include <linux/kexec.h>
 #include <linux/crash_dump.h>
 #include <linux/root_dev.h>
@@ -288,6 +290,28 @@ static inline void __init relocate_initrd(void)
 
 u64 __cpu_logical_map[NR_CPUS] = { [0 ... NR_CPUS-1] = INVALID_HWID };
 
+
+/* Free gap in msm-imem@fe87f000 (boot_stats ends ~0x6d0, pil at 0x94c). */
+#define NX510J_BREADCRUMB_PHYS	0xfe87f700UL
+#define NX510J_BREADCRUMB_MAGIC	0x4e58333100010000ULL
+#define NX510J_BREADCRUMB_C_SLOT	64
+
+/* Writable from C after early_memremap is available */
+void __init nx510j_debug_mark(u16 stage)
+{
+	void *record;
+
+	record = early_memremap(NX510J_BREADCRUMB_PHYS +
+				NX510J_BREADCRUMB_C_SLOT, sizeof(u64));
+	if (!record)
+		return;
+
+	*(volatile u64 *)record = NX510J_BREADCRUMB_MAGIC | stage;
+	__flush_dcache_area(record, sizeof(u64));
+	early_memunmap(record, sizeof(u64));
+	pr_info("nx510j_debug_mark: stage=0x%04x\n", stage);
+}
+
 void __init setup_arch(char **cmdline_p)
 {
 	pr_info("Boot CPU: AArch64 Processor [%08x]\n", read_cpuid_id());
@@ -302,10 +326,13 @@ void __init setup_arch(char **cmdline_p)
 
 	early_fixmap_init();
 	early_ioremap_init();
+	nx510j_debug_mark(0x10);
 
 	setup_machine_fdt(__fdt_pointer);
+	nx510j_debug_mark(0x11);
 
 	parse_early_param();
+	nx510j_debug_mark(0x12);
 
 	/*
 	 *  Unmask asynchronous aborts after bringing up possible earlycon.
@@ -315,21 +342,25 @@ void __init setup_arch(char **cmdline_p)
 
 	efi_init();
 	arm64_memblock_init();
+	nx510j_debug_mark(0x13);
 
 	/* Parse the ACPI tables for possible boot-time configuration */
 	acpi_boot_table_init();
 
 	paging_init();
+	nx510j_debug_mark(0x14);
 	relocate_initrd();
 
 	kasan_init();
 
 	request_standard_resources();
+	nx510j_debug_mark(0x15);
 
 	early_ioremap_reset();
 
 	if (acpi_disabled) {
 		unflatten_device_tree();
+		nx510j_debug_mark(0x16);
 		psci_dt_init();
 	} else {
 		psci_acpi_init();
@@ -339,6 +370,7 @@ void __init setup_arch(char **cmdline_p)
 	cpu_read_bootcpu_ops();
 	smp_init_cpus();
 	smp_build_mpidr_hash();
+	nx510j_debug_mark(0x17);
 
 #ifdef CONFIG_VT
 #if defined(CONFIG_VGA_CONSOLE)

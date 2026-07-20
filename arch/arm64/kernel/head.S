@@ -208,11 +208,39 @@ section_table:
 	.align 12
 #endif
 
+
+/*
+ * NX510J early-boot breadcrumb (pre-MMU only).
+ * Phys 0xfe87f700 — free gap in msm-imem@fe87f000 (4KiB on-chip).
+ * DRAM/ramoops get wiped or reused by OrangeFox; IMEM survives soft reset.
+ * Value: 0x4e5833310001XXXX  ("NX31" | stage)
+ * Stages: 1 stext, 2 after preserve_boot_args, 3 after el2_setup,
+ *         4 after set_cpu_boot_mode_flag, 5 before __cpu_setup,
+ *         6 enter __enable_mmu.
+ * Post-MMU C stages live at PHYS+64 via nx510j_debug_mark().
+ *
+ * Clobbers: x9, x10.  Safe between calls that do not need those regs.
+ */
+	.macro	nx510j_early_mark stage
+	movz	x9, #0xf700
+	movk	x9, #0xfe87, lsl #16
+	movz	x10, #\stage
+	movk	x10, #0x0001, lsl #16
+	movk	x10, #0x3331, lsl #32
+	movk	x10, #0x4e58, lsl #48
+	str	x10, [x9]
+	dsb	sy
+	.endm
+
 ENTRY(stext)
+	nx510j_early_mark 1
 	bl	preserve_boot_args
+	nx510j_early_mark 2
 	bl	el2_setup			// Drop to EL1, w20=cpu_boot_mode
 	adrp	x24, __PHYS_OFFSET
+	nx510j_early_mark 3
 	bl	set_cpu_boot_mode_flag
+	nx510j_early_mark 4
 	bl	__create_page_tables		// x25=TTBR0, x26=TTBR1
 	/*
 	 * The following calls CPU setup code, see arch/arm64/mm/proc.S for
@@ -223,6 +251,7 @@ ENTRY(stext)
 	ldr	x27, =__mmap_switched		// address to jump to after
 						// MMU has been enabled
 	adr_l	lr, __enable_mmu		// return (PIC) address
+	nx510j_early_mark 5
 	b	__cpu_setup			// initialise processor
 ENDPROC(stext)
 
@@ -432,6 +461,7 @@ __mmap_switched:
 #ifdef CONFIG_KASAN
 	bl	kasan_early_init
 #endif
+	/* MMU on: no raw phys store; C nx510j_debug_mark takes over */
 	b	start_kernel
 ENDPROC(__mmap_switched)
 
@@ -631,6 +661,7 @@ ENDPROC(__secondary_switched)
  */
 	.section	".idmap.text", "ax"
 __enable_mmu:
+	nx510j_early_mark 6			// about to enable MMU
 	mrs	x1, ID_AA64MMFR0_EL1
 	ubfx	x2, x1, #ID_AA64MMFR0_TGRAN_SHIFT, 4
 	cmp	x2, #ID_AA64MMFR0_TGRAN_SUPPORTED
@@ -642,6 +673,10 @@ __enable_mmu:
 	isb
 	msr	sctlr_el1, x0
 	isb
+	/*
+	 * Still on idmap: identity-map may not cover breadcrumb PA, so do
+	 * not store after SCTLR.M=1. Highest pre-MMU mark is 6.
+	 */
 	/*
 	 * Invalidate the local I-cache so that any instructions fetched
 	 * speculatively from the PoC are discarded, since they may have
