@@ -371,6 +371,11 @@ static inline void rt_genid_bump_all(struct net *net)
 	rt_genid_bump_ipv6(net);
 }
 
+static inline void rt_genid_bump(struct net *net)
+{
+	rt_genid_bump_all(net);
+}
+
 static inline int fnhe_genid(struct net *net)
 {
 	return atomic_read(&net->fnhe_genid);
