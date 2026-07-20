@@ -1300,7 +1300,7 @@ static struct proc_dir_entry *rndis_connect_state [RNDIS_MAX_CONFIGS];
 
 static bool rndis_initialized;
 
-int rndis_init(void)
+static int rndis_init(void)
 {
 	u8 i;
 
@@ -1339,7 +1339,7 @@ int rndis_init(void)
 	return 0;
 }
 
-void rndis_exit(void)
+static void rndis_exit(void)
 {
 #ifdef CONFIG_USB_GADGET_DEBUG_FILES
 	u8 i;

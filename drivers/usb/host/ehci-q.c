@@ -168,13 +168,13 @@ static void ehci_clear_tt_buffer(struct ehci_hcd *ehci, struct ehci_qh *qh,
 	 * Note: this routine is never called for Isochronous transfers.
 	 */
 	if (urb->dev->tt && !usb_pipeint(urb->pipe) && !qh->clearing_tt) {
-#ifdef DEBUG
+#if defined(DEBUG) || defined(CONFIG_DYNAMIC_DEBUG)
 		struct usb_device *tt = urb->dev->tt->hub;
 		dev_dbg(&tt->dev,
 			"clear tt buffer port %d, a%d ep%d t%08x\n",
 			urb->dev->ttport, urb->dev->devnum,
 			usb_pipeendpoint(urb->pipe), token);
-#endif /* DEBUG */
+#endif /* DEBUG || CONFIG_DYNAMIC_DEBUG */
 		if (!ehci_is_TDI(ehci)
 				|| urb->dev->tt->hub !=
 				   ehci_to_hcd(ehci)->self.root_hub) {
@@ -240,13 +240,6 @@ static int qtd_copy_status (
 		} else {	/* unknown */
 			status = -EPROTO;
 		}
-
-		ehci_vdbg (ehci,
-			"dev%d ep%d%s qtd token %08x --> status %d\n",
-			usb_pipedevice (urb->pipe),
-			usb_pipeendpoint (urb->pipe),
-			usb_pipein (urb->pipe) ? "in" : "out",
-			token, status);
 	}
 
 	return status;
@@ -606,8 +599,7 @@ qh_urb_transaction (
 	qtd->urb = urb;
 
 	token = QTD_STS_ACTIVE;
-	if (!ehci->disable_cerr)
-		token |= (EHCI_TUNE_CERR << 10);
+	token |= (EHCI_TUNE_CERR << 10);
 	/* for split transactions, SplitXState initialized to zero */
 
 	len = urb->transfer_buffer_length;
@@ -1145,7 +1137,9 @@ submit_async (
 }
 
 /*-------------------------------------------------------------------------*/
-/* This function creates the qtds and submits them for the
+#ifdef CONFIG_USB_HCD_TEST_MODE
+/*
+ * This function creates the qtds and submits them for the
  * SINGLE_STEP_SET_FEATURE Test.
  * This is done in two parts: first SETUP req for GetDesc is sent then
  * 15 seconds later, the IN stage for GetDesc starts to req data from dev
@@ -1154,16 +1148,14 @@ submit_async (
  * performed; TRUE - SETUP and FALSE - IN+STATUS
  * Returns 0 if success
  */
-#ifdef CONFIG_USB_EHCI_EHSET
-static int
-submit_single_step_set_feature(
+static int submit_single_step_set_feature(
 	struct usb_hcd  *hcd,
 	struct urb      *urb,
-	int 		is_setup
+	int             is_setup
 ) {
 	struct ehci_hcd		*ehci = hcd_to_ehci(hcd);
 	struct list_head	qtd_list;
-	struct list_head	*head ;
+	struct list_head	*head;
 
 	struct ehci_qtd		*qtd, *qtd_prev;
 	dma_addr_t		buf;
@@ -1173,9 +1165,7 @@ submit_single_step_set_feature(
 	INIT_LIST_HEAD(&qtd_list);
 	head = &qtd_list;
 
-	/*
-	 * URBs map to sequences of QTDs:  one logical transaction
-	 */
+	/* URBs map to sequences of QTDs:  one logical transaction */
 	qtd = ehci_qtd_alloc(ehci, GFP_KERNEL);
 	if (unlikely(!qtd))
 		return -1;
@@ -1186,7 +1176,8 @@ submit_single_step_set_feature(
 	token |= (EHCI_TUNE_CERR << 10);
 
 	len = urb->transfer_buffer_length;
-	/* Check if the request is to perform just the SETUP stage (getDesc)
+	/*
+	 * Check if the request is to perform just the SETUP stage (getDesc)
 	 * as in SINGLE_STEP_SET_FEATURE test, DATA stage (IN) happens
 	 * 15 secs after the setup
 	 */
@@ -1200,7 +1191,7 @@ submit_single_step_set_feature(
 		return 0; /*Return now; we shall come back after 15 seconds*/
 	}
 
-	/*---------------------------------------------------------------------
+	/*
 	 * IN: data transfer stage:  buffer setup : start the IN txn phase for
 	 * the get_Desc SETUP which was sent 15seconds back
 	 */
@@ -1213,16 +1204,15 @@ submit_single_step_set_feature(
 
 	qtd_fill(ehci, qtd, buf, len, token, maxpacket);
 
-	/* Our IN phase shall always be a short read; so keep the queue running
-	* and let it advance to the next qtd which zero length OUT status */
-
+	/*
+	 * Our IN phase shall always be a short read; so keep the queue running
+	 * and let it advance to the next qtd which zero length OUT status
+	 */
 	qtd->hw_alt_next = EHCI_LIST_END(ehci);
 
-	/*----------------------------------------------------------------------
-	 * STATUS stage for GetDesc control request
-	 */
-	token ^= 0x0100;	/* "in" <--> "out"  */
-	token |= QTD_TOGGLE;	/* force DATA1 */
+	/* STATUS stage for GetDesc control request */
+	token ^= 0x0100;        /* "in" <--> "out"  */
+	token |= QTD_TOGGLE;    /* force DATA1 */
 
 	qtd_prev = qtd;
 	qtd = ehci_qtd_alloc(ehci, GFP_ATOMIC);
@@ -1247,7 +1237,7 @@ cleanup:
 	qtd_list_free(ehci, urb, head);
 	return -1;
 }
-#endif
+#endif /* CONFIG_USB_HCD_TEST_MODE */
 
 /*-------------------------------------------------------------------------*/
 

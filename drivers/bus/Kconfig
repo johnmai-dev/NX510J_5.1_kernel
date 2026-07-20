@@ -4,6 +4,14 @@
 
 menu "Bus devices"
 
+config IMX_WEIM
+	bool "Freescale EIM DRIVER"
+	depends on ARCH_MXC
+	help
+	  Driver for i.MX WEIM controller.
+	  The WEIM(Wireless External Interface Module) works like a bus.
+	  You can attach many different devices on it, such as NOR, onenand.
+
 config MVEBU_MBUS
 	bool
 	depends on PLAT_ORION
@@ -29,7 +37,7 @@ config OMAP_INTERCONNECT
 
 config ARM_CCI
 	bool "ARM CCI driver support"
-	depends on ARM64
+	depends on ARM
 	help
 	  Driver supporting the CCI cache coherent interconnect for ARM
 	  platforms.

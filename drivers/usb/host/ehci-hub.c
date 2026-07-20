@@ -183,7 +183,7 @@ static void ehci_adjust_port_wakeup_flags(struct ehci_hcd *ehci,
 	spin_lock_irq(&ehci->lock);
 
 	/* clear phy low-power mode before changing wakeup flags */
-	if (ehci->has_hostpc) {
+	if (ehci->has_tdi_phy_lpm) {
 		port = HCS_N_PORTS(ehci->hcs_params);
 		while (port--) {
 			u32 __iomem	*hostpc_reg = &ehci->regs->hostpc[port];
@@ -211,13 +211,11 @@ static void ehci_adjust_port_wakeup_flags(struct ehci_hcd *ehci,
 			else
 				t2 |= PORT_WKOC_E | PORT_WKCONN_E;
 		}
-		ehci_vdbg(ehci, "port %d, %08x -> %08x\n",
-				port + 1, t1, t2);
 		ehci_writel(ehci, t2, reg);
 	}
 
 	/* enter phy low-power mode again */
-	if (ehci->has_hostpc) {
+	if (ehci->has_tdi_phy_lpm) {
 		port = HCS_N_PORTS(ehci->hcs_params);
 		while (port--) {
 			u32 __iomem	*hostpc_reg = &ehci->regs->hostpc[port];
@@ -234,7 +232,7 @@ static void ehci_adjust_port_wakeup_flags(struct ehci_hcd *ehci,
 	spin_unlock_irq(&ehci->lock);
 }
 
-int ehci_bus_suspend(struct usb_hcd *hcd)
+static int ehci_bus_suspend (struct usb_hcd *hcd)
 {
 	struct ehci_hcd		*ehci = hcd_to_ehci (hcd);
 	int			port;
@@ -243,8 +241,8 @@ int ehci_bus_suspend(struct usb_hcd *hcd)
 
 	ehci_dbg(ehci, "suspend root hub\n");
 
-	if (time_before_eq(jiffies, ehci->next_statechange))
-		usleep_range(10000, 10000);
+	if (time_before (jiffies, ehci->next_statechange))
+		msleep(5);
 
 	/* stop the schedules */
 	ehci_quiesce(ehci);
@@ -284,14 +282,6 @@ int ehci_bus_suspend(struct usb_hcd *hcd)
 		if (t1 & PORT_OWNER)
 			set_bit(port, &ehci->owned_ports);
 		else if ((t1 & PORT_PE) && !(t1 & PORT_SUSPEND)) {
-			/*clear RS bit before setting SUSP bit
-			* and wait for HCH to get set*/
-			if (ehci->susp_sof_bug) {
-				spin_unlock_irq(&ehci->lock);
-				ehci_halt(ehci);
-				spin_lock_irq(&ehci->lock);
-			}
-
 			t2 |= PORT_SUSPEND;
 			set_bit(port, &ehci->bus_suspended);
 		}
@@ -310,14 +300,12 @@ int ehci_bus_suspend(struct usb_hcd *hcd)
 		}
 
 		if (t1 != t2) {
-			ehci_vdbg (ehci, "port %d, %08x -> %08x\n",
-				port + 1, t1, t2);
 			ehci_writel(ehci, t2, reg);
 			changed = 1;
 		}
 	}
 
-	if (changed && ehci->has_hostpc) {
+	if (changed && ehci->has_tdi_phy_lpm) {
 		spin_unlock_irq(&ehci->lock);
 		msleep(5);	/* 5 ms for HCD to enter low-power mode */
 		spin_lock_irq(&ehci->lock);
@@ -341,9 +329,8 @@ int ehci_bus_suspend(struct usb_hcd *hcd)
 	if (ehci->bus_suspended)
 		udelay(150);
 
-	/* if this bit is set, controller is already halted */
-	if (!ehci->susp_sof_bug)
-		ehci_halt(ehci); /* turn off now-idle HC */
+	/* turn off now-idle HC */
+	ehci_halt (ehci);
 
 	spin_lock_irq(&ehci->lock);
 	if (ehci->enabled_hrtimer_events & BIT(EHCI_HRTIMER_POLL_DEAD))
@@ -354,6 +341,7 @@ int ehci_bus_suspend(struct usb_hcd *hcd)
 
 	end_unlink_async(ehci);
 	unlink_empty_async_suspended(ehci);
+	ehci_handle_start_intr_unlinks(ehci);
 	ehci_handle_intr_unlinks(ehci);
 	end_free_itds(ehci);
 
@@ -373,10 +361,10 @@ int ehci_bus_suspend(struct usb_hcd *hcd)
 	hrtimer_cancel(&ehci->hrtimer);
 	return 0;
 }
-EXPORT_SYMBOL(ehci_bus_suspend);
+
 
 /* caller has locked the root hub, and should reset/reinit on error */
-int __maybe_unused ehci_bus_resume(struct usb_hcd *hcd)
+static int ehci_bus_resume (struct usb_hcd *hcd)
 {
 	struct ehci_hcd		*ehci = hcd_to_ehci (hcd);
 	u32			temp;
@@ -384,8 +372,8 @@ int __maybe_unused ehci_bus_resume(struct usb_hcd *hcd)
 	int			i;
 	unsigned long		resume_needed = 0;
 
-	if (time_before_eq(jiffies, ehci->next_statechange))
-		usleep_range(10000, 10000);
+	if (time_before (jiffies, ehci->next_statechange))
+		msleep(5);
 	spin_lock_irq (&ehci->lock);
 	if (!HCD_HW_ACCESSIBLE(hcd) || ehci->shutdown)
 		goto shutdown;
@@ -417,9 +405,6 @@ int __maybe_unused ehci_bus_resume(struct usb_hcd *hcd)
 	ehci_writel(ehci, ehci->periodic_dma, &ehci->regs->frame_list);
 	ehci_writel(ehci, (u32) ehci->async->qh_dma, &ehci->regs->async_next);
 
-	/*CMD_RUN will be set after, PORT_RESUME gets cleared*/
-	if (ehci->resume_sof_bug)
-		ehci->command &= ~CMD_RUN;
 	/* restore CMD_RUN, framelist size, and irq threshold */
 	ehci->command |= CMD_RUN;
 	ehci_writel(ehci, ehci->command, &ehci->regs->command);
@@ -447,7 +432,7 @@ int __maybe_unused ehci_bus_resume(struct usb_hcd *hcd)
 		goto shutdown;
 
 	/* clear phy low-power mode before resume */
-	if (ehci->bus_suspended && ehci->has_hostpc) {
+	if (ehci->bus_suspended && ehci->has_tdi_phy_lpm) {
 		i = HCS_N_PORTS(ehci->hcs_params);
 		while (i--) {
 			if (test_bit(i, &ehci->bus_suspended)) {
@@ -479,17 +464,6 @@ int __maybe_unused ehci_bus_resume(struct usb_hcd *hcd)
 		ehci_writel(ehci, temp, &ehci->regs->port_status [i]);
 	}
 
-	if (ehci->resume_sof_bug && resume_needed) {
-		/* root hub has only one port.
-		 * PORT_RESUME gets cleared automatically. */
-		ehci_handshake(ehci, &ehci->regs->port_status[0], PORT_RESUME, 0,
-				20000);
-		ehci_writel(ehci, ehci_readl(ehci,
-				&ehci->regs->command) | CMD_RUN,
-				&ehci->regs->command);
-		goto skip_clear_resume;
-	}
-
 	/* msleep for 20ms only if code is trying to resume port */
 	if (resume_needed) {
 		spin_unlock_irq(&ehci->lock);
@@ -505,11 +479,9 @@ int __maybe_unused ehci_bus_resume(struct usb_hcd *hcd)
 		if (test_bit(i, &resume_needed)) {
 			temp &= ~(PORT_RWC_BITS | PORT_SUSPEND | PORT_RESUME);
 			ehci_writel(ehci, temp, &ehci->regs->port_status [i]);
-			ehci_vdbg (ehci, "resumed port %d\n", i + 1);
 		}
 	}
 
-skip_clear_resume:
 	ehci->next_statechange = jiffies + msecs_to_jiffies(5);
 	spin_unlock_irq(&ehci->lock);
 
@@ -529,7 +501,6 @@ skip_clear_resume:
 	spin_unlock_irq(&ehci->lock);
 	return -ESHUTDOWN;
 }
-EXPORT_SYMBOL(ehci_bus_resume);
 
 #else
 
@@ -632,10 +603,6 @@ ehci_hub_status_data (struct usb_hcd *hcd, char *buf)
 	int		ports, i, retval = 1;
 	unsigned long	flags;
 	u32		ppcd = ~0;
-
-	/* if !USB_SUSPEND, root hub timers won't get shut down ... */
-	if (ehci->rh_state != EHCI_RH_RUNNING)
-		return 0;
 
 	/* init status to no-changes */
 	buf [0] = 0;
@@ -740,7 +707,7 @@ ehci_hub_descriptor (
 }
 
 /*-------------------------------------------------------------------------*/
-#ifdef CONFIG_USB_EHCI_EHSET
+#ifdef CONFIG_USB_HCD_TEST_MODE
 
 #define EHSET_TEST_SINGLE_STEP_SET_FEATURE 0x06
 
@@ -751,27 +718,26 @@ static void usb_ehset_completion(struct urb *urb)
 	complete(done);
 }
 static int submit_single_step_set_feature(
-	struct usb_hcd  *hcd,
-	struct urb      *urb,
-	int 		is_setup
+	struct usb_hcd	*hcd,
+	struct urb	*urb,
+	int		is_setup
 );
 
-/* Allocate a URB and initialize the various fields of it.
- * This API is used by the single_step_set_feature test of
- * EHSET where IN packet of the GetDescriptor request is
- * sent after 15secs of the SETUP packet.
+/*
+ * Allocate and initialize a control URB. This request will be used by the
+ * EHSET SINGLE_STEP_SET_FEATURE test in which the DATA and STATUS stages
+ * of the GetDescriptor request are sent 15 seconds after the SETUP stage.
  * Return NULL if failed.
  */
-static struct urb *
-request_single_step_set_feature_urb(
-	struct usb_device 	*udev,
-	void 			*dr,
-	void 			*buf,
-	struct completion 	*done
+static struct urb *request_single_step_set_feature_urb(
+	struct usb_device	*udev,
+	void			*dr,
+	void			*buf,
+	struct completion	*done
 ) {
 	struct urb *urb;
 	struct usb_hcd *hcd = bus_to_hcd(udev->bus);
-	struct usb_host_endpoint	*ep;
+	struct usb_host_endpoint *ep;
 
 	urb = usb_alloc_urb(0, GFP_KERNEL);
 	if (!urb)
@@ -779,16 +745,12 @@ request_single_step_set_feature_urb(
 
 	urb->pipe = usb_rcvctrlpipe(udev, 0);
 	ep = (usb_pipein(urb->pipe) ? udev->ep_in : udev->ep_out)
-			[usb_pipeendpoint(urb->pipe)];
+				[usb_pipeendpoint(urb->pipe)];
 	if (!ep) {
 		usb_free_urb(urb);
 		return NULL;
 	}
 
-	/* Initialize the various URB fields as these are used
-	 * by the HCD driver to queue it and as well as
-	 * when completion happens.
-	 */
 	urb->ep = ep;
 	urb->dev = udev;
 	urb->setup_packet = (void *)dr;
@@ -797,8 +759,7 @@ request_single_step_set_feature_urb(
 	urb->complete = usb_ehset_completion;
 	urb->status = -EINPROGRESS;
 	urb->actual_length = 0;
-	urb->transfer_flags = (urb->transfer_flags & ~URB_DIR_MASK)
-				| URB_DIR_IN ;
+	urb->transfer_flags = URB_DIR_IN;
 	usb_get_urb(urb);
 	atomic_inc(&urb->use_count);
 	atomic_inc(&urb->dev->urbnum);
@@ -821,8 +782,8 @@ static int ehset_single_step_set_feature(struct usb_hcd *hcd, int port)
 	int retval = -ENOMEM;
 	struct usb_ctrlrequest *dr;
 	struct urb *urb;
-	struct usb_device *udev ;
-	struct ehci_hcd	*ehci = hcd_to_ehci(hcd);
+	struct usb_device *udev;
+	struct ehci_hcd *ehci = hcd_to_ehci(hcd);
 	struct usb_device_descriptor *buf;
 	DECLARE_COMPLETION_ONSTACK(done);
 
@@ -852,7 +813,7 @@ static int ehset_single_step_set_feature(struct usb_hcd *hcd, int port)
 	if (!urb)
 		goto cleanup;
 
-	/* Now complete just the SETUP stage */
+	/* Submit just the SETUP stage */
 	retval = submit_single_step_set_feature(hcd, urb, 1);
 	if (retval)
 		goto out1;
@@ -863,8 +824,8 @@ static int ehset_single_step_set_feature(struct usb_hcd *hcd, int port)
 		goto out1;
 	}
 	msleep(15 * 1000);
-	/* Complete remaining DATA and status stages */
-	/* No need to free the URB, we can reuse the same */
+
+	/* Complete remaining DATA and STATUS stages using the same URB */
 	urb->status = -EINPROGRESS;
 	usb_get_urb(urb);
 	atomic_inc(&urb->use_count);
@@ -883,7 +844,7 @@ cleanup:
 	kfree(buf);
 	return retval;
 }
-#endif
+#endif /* CONFIG_USB_HCD_TEST_MODE */
 /*-------------------------------------------------------------------------*/
 
 static int ehci_hub_control (
@@ -962,7 +923,7 @@ static int ehci_hub_control (
 				goto error;
 
 			/* clear phy low-power mode before resume */
-			if (ehci->has_hostpc) {
+			if (ehci->has_tdi_phy_lpm) {
 				temp1 = ehci_readl(ehci, hostpc_reg);
 				ehci_writel(ehci, temp1 & ~HOSTPC_PHCD,
 						hostpc_reg);
@@ -975,6 +936,8 @@ static int ehci_hub_control (
 			ehci_writel(ehci, temp | PORT_RESUME, status_reg);
 			ehci->reset_done[wIndex] = jiffies
 					+ msecs_to_jiffies(20);
+			set_bit(wIndex, &ehci->resuming_ports);
+			usb_hcd_start_port_resume(&hcd->self, wIndex);
 			break;
 		case USB_PORT_FEAT_C_SUSPEND:
 			clear_bit(wIndex, &ehci->port_c_suspend);
@@ -1039,11 +1002,11 @@ static int ehci_hub_control (
 			}
 		}
 
-		/* whoever resumes must GetPortStatus to complete it!! */
-		if (temp & PORT_RESUME) {
+		/* no reset or resume pending */
+		if (!ehci->reset_done[wIndex]) {
 
 			/* Remote Wakeup received? */
-			if (!ehci->reset_done[wIndex]) {
+			if (temp & PORT_RESUME) {
 				/* resume signaling for 20 msec */
 				ehci->reset_done[wIndex] = jiffies
 						+ msecs_to_jiffies(20);
@@ -1054,38 +1017,34 @@ static int ehci_hub_control (
 						ehci->reset_done[wIndex]);
 			}
 
-			/* resume completed? */
-			else if (time_after_eq(jiffies,
-					ehci->reset_done[wIndex])) {
-				clear_bit(wIndex, &ehci->suspended_ports);
-				set_bit(wIndex, &ehci->port_c_suspend);
-				ehci->reset_done[wIndex] = 0;
-				usb_hcd_end_port_resume(&hcd->self, wIndex);
+		/* reset or resume not yet complete */
+		} else if (!time_after_eq(jiffies, ehci->reset_done[wIndex])) {
+			;	/* wait until it is complete */
 
-				/* stop resume signaling */
-				temp &= ~(PORT_RWC_BITS |
-						PORT_SUSPEND | PORT_RESUME);
-				ehci_writel(ehci, temp, status_reg);
-				clear_bit(wIndex, &ehci->resuming_ports);
-				retval = ehci_handshake(ehci, status_reg,
-					   PORT_RESUME, 0, 2000 /* 2msec */);
-				if (retval != 0) {
-					ehci_err(ehci,
-						"port %d resume error %d\n",
+		/* resume completed */
+		} else if (test_bit(wIndex, &ehci->resuming_ports)) {
+			clear_bit(wIndex, &ehci->suspended_ports);
+			set_bit(wIndex, &ehci->port_c_suspend);
+			ehci->reset_done[wIndex] = 0;
+			usb_hcd_end_port_resume(&hcd->self, wIndex);
+
+			/* stop resume signaling */
+			temp &= ~(PORT_RWC_BITS | PORT_SUSPEND | PORT_RESUME);
+			ehci_writel(ehci, temp, status_reg);
+			clear_bit(wIndex, &ehci->resuming_ports);
+			retval = ehci_handshake(ehci, status_reg,
+					PORT_RESUME, 0, 2000 /* 2msec */);
+			if (retval != 0) {
+				ehci_err(ehci, "port %d resume error %d\n",
 						wIndex + 1, retval);
-					goto error;
-				}
-				temp = ehci_readl(ehci, status_reg);
+				goto error;
 			}
-		}
+			temp = ehci_readl(ehci, status_reg);
 
 		/* whoever resets must GetPortStatus to complete it!! */
-		if ((temp & PORT_RESET)
-				&& time_after_eq(jiffies,
-					ehci->reset_done[wIndex])) {
+		} else {
 			status |= USB_PORT_STAT_C_RESET << 16;
 			ehci->reset_done [wIndex] = 0;
-			clear_bit(wIndex, &ehci->resuming_ports);
 
 			/* force reset to complete */
 			ehci_writel(ehci, temp & ~(PORT_RWC_BITS | PORT_RESET),
@@ -1104,11 +1063,6 @@ static int ehci_hub_control (
 			/* see what we found out */
 			temp = check_reset_complete (ehci, wIndex, status_reg,
 					ehci_readl(ehci, status_reg));
-		}
-
-		if (!(temp & (PORT_RESUME|PORT_RESET))) {
-			ehci->reset_done[wIndex] = 0;
-			clear_bit(wIndex, &ehci->resuming_ports);
 		}
 
 		/* transfer dedicated ports to the companion hc */
@@ -1203,30 +1157,15 @@ static int ehci_hub_control (
 			if ((temp & PORT_PE) == 0
 					|| (temp & PORT_RESET) != 0)
 				goto error;
-			/* port gets suspended as part of bus suspend routine */
-			if (!ehci->susp_sof_bug)
-				ehci_writel(ehci, temp | PORT_SUSPEND,
-						status_reg);
-#ifdef	CONFIG_USB_OTG
-			if (hcd->self.otg_port == (wIndex + 1) &&
-					hcd->self.b_hnp_enable) {
-				set_bit(wIndex, &ehci->suspended_ports);
-				otg_start_hnp(ehci->transceiver->otg);
-				break;
-			}
-#endif
+
 			/* After above check the port must be connected.
 			 * Set appropriate bit thus could put phy into low power
-			 * mode if we have hostpc feature
+			 * mode if we have tdi_phy_lpm feature
 			 */
 			temp &= ~PORT_WKCONN_E;
 			temp |= PORT_WKDISC_E | PORT_WKOC_E;
-			if (ehci->susp_sof_bug)
-				ehci_writel(ehci, temp, status_reg);
-			else
-				ehci_writel(ehci, temp | PORT_SUSPEND,
-						status_reg);
-			if (ehci->has_hostpc) {
+			ehci_writel(ehci, temp | PORT_SUSPEND, status_reg);
+			if (ehci->has_tdi_phy_lpm) {
 				spin_unlock_irqrestore(&ehci->lock, flags);
 				msleep(5);/* 5ms for HCD enter low pwr mode */
 				spin_lock_irqsave(&ehci->lock, flags);
@@ -1246,7 +1185,7 @@ static int ehci_hub_control (
 						status_reg);
 			break;
 		case USB_PORT_FEAT_RESET:
-			if (temp & PORT_RESUME)
+			if (temp & (PORT_SUSPEND|PORT_RESUME))
 				goto error;
 			/* line status bits may report this as low speed,
 			 * which can be fine if this root hub has a
@@ -1260,7 +1199,6 @@ static int ehci_hub_control (
 					wIndex + 1);
 				temp |= PORT_OWNER;
 			} else {
-				ehci_vdbg (ehci, "port %d reset\n", wIndex + 1);
 				temp |= PORT_RESET;
 				temp &= ~PORT_PE;
 
@@ -1271,20 +1209,7 @@ static int ehci_hub_control (
 				ehci->reset_done [wIndex] = jiffies
 						+ msecs_to_jiffies (50);
 			}
-			if (ehci->reset_sof_bug && (temp & PORT_RESET) &&
-					hcd->driver->reset_sof_bug_handler) {
-				spin_unlock_irqrestore(&ehci->lock, flags);
-				hcd->driver->reset_sof_bug_handler(hcd, temp);
-				spin_lock_irqsave(&ehci->lock, flags);
-			} else {
-				ehci_writel(ehci, temp, status_reg);
-			}
-
-			if (ehci->reset_delay) {
-				spin_unlock_irqrestore(&ehci->lock, flags);
-				msleep(ehci->reset_delay);
-				spin_lock_irqsave(&ehci->lock, flags);
-			}
+			ehci_writel(ehci, temp, status_reg);
 			break;
 
 		/* For downstream facing ports (these):  one hub port is put
@@ -1294,44 +1219,41 @@ static int ehci_hub_control (
 		 * about the EHCI-specific stuff.
 		 */
 		case USB_PORT_FEAT_TEST:
-			if (selector && selector <= 5) {
-				spin_unlock_irqrestore(&ehci->lock, flags);
-				ehci_quiesce(ehci);
-				spin_lock_irqsave(&ehci->lock, flags);
-
-				/* Put all enabled ports into suspend */
-				while (!ehci->no_testmode_suspend && ports--) {
-					u32 __iomem *sreg =
-						&ehci->regs->port_status[ports];
-
-					temp = ehci_readl(ehci, sreg)
-					       	& ~PORT_RWC_BITS;
-					if (temp & PORT_PE)
-						ehci_writel(ehci,
-							temp | PORT_SUSPEND,
-							sreg);
-				}
-
-				spin_unlock_irqrestore(&ehci->lock, flags);
-				ehci_halt(ehci);
-				spin_lock_irqsave(&ehci->lock, flags);
-
-				temp = ehci_readl(ehci, status_reg);
-				temp |= selector << 16;
-				ehci_writel(ehci, temp, status_reg);
-			}
-#ifdef CONFIG_USB_EHCI_EHSET
-			else if (selector
-				  == EHSET_TEST_SINGLE_STEP_SET_FEATURE) {
+#ifdef CONFIG_USB_HCD_TEST_MODE
+			if (selector == EHSET_TEST_SINGLE_STEP_SET_FEATURE) {
 				spin_unlock_irqrestore(&ehci->lock, flags);
 				retval = ehset_single_step_set_feature(hcd,
-								   wIndex);
+									wIndex);
 				spin_lock_irqsave(&ehci->lock, flags);
+				break;
 			}
 #endif
-			else
+			if (!selector || selector > 5)
 				goto error;
+			spin_unlock_irqrestore(&ehci->lock, flags);
+			ehci_quiesce(ehci);
+			spin_lock_irqsave(&ehci->lock, flags);
+
+			/* Put all enabled ports into suspend */
+			while (ports--) {
+				u32 __iomem *sreg =
+						&ehci->regs->port_status[ports];
+
+				temp = ehci_readl(ehci, sreg) & ~PORT_RWC_BITS;
+				if (temp & PORT_PE)
+					ehci_writel(ehci, temp | PORT_SUSPEND,
+							sreg);
+			}
+
+			spin_unlock_irqrestore(&ehci->lock, flags);
+			ehci_halt(ehci);
+			spin_lock_irqsave(&ehci->lock, flags);
+
+			temp = ehci_readl(ehci, status_reg);
+			temp |= selector << 16;
+			ehci_writel(ehci, temp, status_reg);
 			break;
+
 		default:
 			goto error;
 		}
