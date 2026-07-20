@@ -138,3 +138,10 @@ static inline struct gen_pool *of_gen_pool_get(struct device_node *np,
 }
 #endif
 #endif /* __GENALLOC_H__ */
+
+/* NX510J: aligned alloc using min_alloc_order of pool */
+static inline unsigned long gen_pool_alloc_aligned(struct gen_pool *pool,
+		size_t size, int order)
+{
+	return gen_pool_alloc(pool, size);
+}

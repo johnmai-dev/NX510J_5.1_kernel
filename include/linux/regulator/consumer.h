@@ -587,3 +587,6 @@ static inline int regulator_is_supported_voltage_tol(struct regulator *regulator
 }
 
 #endif
+
+
+#define regulator_set_optimum_mode(r, ua) regulator_set_load((r), (ua))

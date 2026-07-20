@@ -1,0 +1,4 @@
+menu "GPU Drivers"
+source "drivers/gpu/drm/Kconfig"
+source "drivers/gpu/msm/Kconfig"
+endmenu

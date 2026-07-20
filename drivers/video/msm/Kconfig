@@ -3,7 +3,7 @@ source "drivers/video/msm/vidc/Kconfig"
 
 config FB_MSM
 	tristate "MSM Framebuffer support"
-	depends on FB && ARCH_MSM
+	depends on FB && (ARCH_MSM || ARCH_QCOM || ARM64)
 	select NEW_LEDS
 	select LEDS_CLASS
 	select FB_CFB_FILLRECT

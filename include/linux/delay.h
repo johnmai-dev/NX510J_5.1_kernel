@@ -53,3 +53,6 @@ static inline void ssleep(unsigned int seconds)
 }
 
 #endif /* defined(_LINUX_DELAY_H) */
+
+/* NX510J compat */
+#define usleep(usecs) usleep_range((usecs), (usecs))

@@ -210,6 +210,35 @@ source "drivers/pci/hotplug/Kconfig"
 
 endmenu
 
+
+menu "Platform selection"
+
+config ARCH_MSM
+	bool "Qualcomm Platforms (CAF / NX510J vendor)"
+	select PINCTRL
+	select SOC_BUS
+	help
+	  Enable Qualcomm MSM platform symbols required by vendor drivers.
+
+config ARCH_MSM8994
+	bool "Qualcomm MSM8994"
+	depends on ARCH_MSM
+	default y
+	help
+	  Nubia NX510J / MSM8994.
+
+config ARCH_MSM8994_V1_TLBI_WA
+	bool "MSM8994 v1 TLBI workaround"
+	depends on ARCH_MSM8994
+	default y
+
+config ARCH_MSM8992
+	bool "Qualcomm MSM8992"
+	depends on ARCH_MSM
+	default y
+
+endmenu
+
 menu "Kernel Features"
 
 menu "ARM errata workarounds via the alternatives framework"

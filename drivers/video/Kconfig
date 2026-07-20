@@ -51,3 +51,4 @@ endif
 
 
 endmenu
+source "drivers/video/msm/Kconfig"

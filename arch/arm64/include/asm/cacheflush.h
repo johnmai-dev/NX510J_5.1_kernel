@@ -160,3 +160,17 @@ void mark_rodata_ro(void);
 #endif
 
 #endif
+
+/* NX510J: vendor dmac_* cache maintenance shims */
+#ifndef dmac_flush_range
+#define dmac_flush_range(s, e) __dma_flush_range((s), (e))
+#endif
+#ifndef dmac_inv_range
+#define dmac_inv_range(s, e)   __dma_flush_range((s), (e))
+#endif
+#ifndef dmac_clean_range
+#define dmac_clean_range(s, e) __dma_flush_range((s), (e))
+#endif
+#ifndef kmap_atomic_flush_unused
+#define kmap_atomic_flush_unused() do { } while (0)
+#endif

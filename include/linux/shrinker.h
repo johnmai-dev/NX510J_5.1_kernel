@@ -49,6 +49,7 @@ struct shrink_control {
 struct shrinker {
 	unsigned long (*count_objects)(struct shrinker *,
 				       struct shrink_control *sc);
+	int (*shrink)(struct shrinker *, struct shrink_control *sc); /* NX510J legacy */
 	unsigned long (*scan_objects)(struct shrinker *,
 				      struct shrink_control *sc);
 
