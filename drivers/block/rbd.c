@@ -399,19 +399,15 @@ static ssize_t rbd_remove(struct bus_type *bus, const char *buf,
 static int rbd_dev_image_probe(struct rbd_device *rbd_dev, int depth);
 static void rbd_spec_put(struct rbd_spec *spec);
 
-static BUS_ATTR(add, S_IWUSR, NULL, rbd_add);
-static BUS_ATTR(remove, S_IWUSR, NULL, rbd_remove);
-
-static struct attribute *rbd_bus_attrs[] = {
-	&bus_attr_add.attr,
-	&bus_attr_remove.attr,
-	NULL,
+static struct bus_attribute rbd_bus_attrs[] = {
+	__ATTR(add, S_IWUSR, NULL, rbd_add),
+	__ATTR(remove, S_IWUSR, NULL, rbd_remove),
+	__ATTR_NULL
 };
-ATTRIBUTE_GROUPS(rbd_bus);
 
 static struct bus_type rbd_bus_type = {
 	.name		= "rbd",
-	.bus_groups	= rbd_bus_groups,
+	.bus_attrs	= rbd_bus_attrs,
 };
 
 static void rbd_root_dev_release(struct device *dev)
@@ -2214,9 +2210,9 @@ static int rbd_img_request_fill(struct rbd_img_request *img_request,
 	struct rbd_obj_request *obj_request = NULL;
 	struct rbd_obj_request *next_obj_request;
 	bool write_request = img_request_write_test(img_request);
-	struct bio *bio_list = NULL;
+	struct bio *bio_list = 0;
 	unsigned int bio_offset = 0;
-	struct page **pages = NULL;
+	struct page **pages = 0;
 	u64 img_offset;
 	u64 resid;
 	u16 opcode;
@@ -5188,7 +5184,7 @@ static ssize_t rbd_remove(struct bus_type *bus,
 	bool already = false;
 	int ret;
 
-	ret = kstrtoul(buf, 10, &ul);
+	ret = strict_strtoul(buf, 10, &ul);
 	if (ret)
 		return ret;
 

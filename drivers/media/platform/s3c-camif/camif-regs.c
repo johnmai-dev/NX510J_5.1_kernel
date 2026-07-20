@@ -106,15 +106,15 @@ static const u32 src_pixfmt_map[8][2] = {
 void camif_hw_set_source_format(struct camif_dev *camif)
 {
 	struct v4l2_mbus_framefmt *mf = &camif->mbus_fmt;
-	int i;
+	unsigned int i = ARRAY_SIZE(src_pixfmt_map);
 	u32 cfg;
 
-	for (i = ARRAY_SIZE(src_pixfmt_map) - 1; i >= 0; i--) {
+	while (i-- >= 0) {
 		if (src_pixfmt_map[i][0] == mf->code)
 			break;
 	}
-	if (i < 0) {
-		i = 0;
+
+	if (i == 0 && src_pixfmt_map[i][0] != mf->code) {
 		dev_err(camif->dev,
 			"Unsupported pixel code, falling back to %#08x\n",
 			src_pixfmt_map[i][0]);

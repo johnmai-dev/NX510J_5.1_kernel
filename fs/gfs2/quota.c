@@ -75,16 +75,17 @@ static LIST_HEAD(qd_lru_list);
 static atomic_t qd_lru_count = ATOMIC_INIT(0);
 static DEFINE_SPINLOCK(qd_lru_lock);
 
-unsigned long gfs2_qd_shrink_scan(struct shrinker *shrink,
-				  struct shrink_control *sc)
+int gfs2_shrink_qd_memory(struct shrinker *shrink, struct shrink_control *sc)
 {
 	struct gfs2_quota_data *qd;
 	struct gfs2_sbd *sdp;
 	int nr_to_scan = sc->nr_to_scan;
-	long freed = 0;
+
+	if (nr_to_scan == 0)
+		goto out;
 
 	if (!(sc->gfp_mask & __GFP_FS))
-		return SHRINK_STOP;
+		return -1;
 
 	spin_lock(&qd_lru_lock);
 	while (nr_to_scan && !list_empty(&qd_lru_list)) {
@@ -109,16 +110,11 @@ unsigned long gfs2_qd_shrink_scan(struct shrinker *shrink,
 		kmem_cache_free(gfs2_quotad_cachep, qd);
 		spin_lock(&qd_lru_lock);
 		nr_to_scan--;
-		freed++;
 	}
 	spin_unlock(&qd_lru_lock);
-	return freed;
-}
 
-unsigned long gfs2_qd_shrink_count(struct shrinker *shrink,
-				   struct shrink_control *sc)
-{
-	return vfs_pressure_ratio(atomic_read(&qd_lru_count));
+out:
+	return (atomic_read(&qd_lru_count) * sysctl_vfs_cache_pressure) / 100;
 }
 
 static u64 qd2index(struct gfs2_quota_data *qd)

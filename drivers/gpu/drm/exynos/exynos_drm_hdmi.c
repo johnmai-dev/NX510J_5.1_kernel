@@ -403,8 +403,10 @@ static int exynos_drm_hdmi_probe(struct platform_device *pdev)
 	struct drm_hdmi_context *ctx;
 
 	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
-	if (!ctx)
+	if (!ctx) {
+		DRM_LOG_KMS("failed to alloc common hdmi context.\n");
 		return -ENOMEM;
+	}
 
 	subdrv = &ctx->subdrv;
 

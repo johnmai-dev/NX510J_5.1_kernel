@@ -43,8 +43,8 @@ static int tfp410_connect(struct omap_dss_device *dssdev,
 	if (r)
 		return r;
 
-	dst->src = dssdev;
-	dssdev->dst = dst;
+	dst->output = dssdev;
+	dssdev->device = dst;
 
 	return 0;
 }
@@ -59,12 +59,12 @@ static void tfp410_disconnect(struct omap_dss_device *dssdev,
 	if (!omapdss_device_is_connected(dssdev))
 		return;
 
-	WARN_ON(dst != dssdev->dst);
-	if (dst != dssdev->dst)
+	WARN_ON(dst != dssdev->device);
+	if (dst != dssdev->device)
 		return;
 
-	dst->src = NULL;
-	dssdev->dst = NULL;
+	dst->output = NULL;
+	dssdev->device = NULL;
 
 	in->ops.dpi->disconnect(in, &ddata->dssdev);
 }
@@ -244,7 +244,7 @@ static int __exit tfp410_remove(struct platform_device *pdev)
 
 	WARN_ON(omapdss_device_is_connected(dssdev));
 	if (omapdss_device_is_connected(dssdev))
-		tfp410_disconnect(dssdev, dssdev->dst);
+		tfp410_disconnect(dssdev, dssdev->device);
 
 	omap_dss_put_device(in);
 

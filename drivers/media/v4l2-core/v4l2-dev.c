@@ -38,25 +38,24 @@
  *	sysfs stuff
  */
 
-static ssize_t index_show(struct device *cd,
-			  struct device_attribute *attr, char *buf)
+static ssize_t show_index(struct device *cd,
+			 struct device_attribute *attr, char *buf)
 {
 	struct video_device *vdev = to_video_device(cd);
 
 	return sprintf(buf, "%i\n", vdev->index);
 }
-static DEVICE_ATTR_RO(index);
 
-static ssize_t debug_show(struct device *cd,
-			  struct device_attribute *attr, char *buf)
+static ssize_t show_debug(struct device *cd,
+			 struct device_attribute *attr, char *buf)
 {
 	struct video_device *vdev = to_video_device(cd);
 
 	return sprintf(buf, "%i\n", vdev->debug);
 }
 
-static ssize_t debug_store(struct device *cd, struct device_attribute *attr,
-			  const char *buf, size_t len)
+static ssize_t set_debug(struct device *cd, struct device_attribute *attr,
+		   const char *buf, size_t len)
 {
 	struct video_device *vdev = to_video_device(cd);
 	int res = 0;
@@ -69,24 +68,21 @@ static ssize_t debug_store(struct device *cd, struct device_attribute *attr,
 	vdev->debug = value;
 	return len;
 }
-static DEVICE_ATTR_RW(debug);
 
-static ssize_t name_show(struct device *cd,
+static ssize_t show_name(struct device *cd,
 			 struct device_attribute *attr, char *buf)
 {
 	struct video_device *vdev = to_video_device(cd);
 
 	return sprintf(buf, "%.*s\n", (int)sizeof(vdev->name), vdev->name);
 }
-static DEVICE_ATTR_RO(name);
 
-static struct attribute *video_device_attrs[] = {
-	&dev_attr_name.attr,
-	&dev_attr_debug.attr,
-	&dev_attr_index.attr,
-	NULL,
+static struct device_attribute video_device_attrs[] = {
+	__ATTR(name, S_IRUGO, show_name, NULL),
+	__ATTR(debug, 0644, show_debug, set_debug),
+	__ATTR(index, S_IRUGO, show_index, NULL),
+	__ATTR_NULL
 };
-ATTRIBUTE_GROUPS(video_device);
 
 /*
  *	Active devices
@@ -221,7 +217,7 @@ static void v4l2_device_release(struct device *cd)
 
 static struct class video_class = {
 	.name = VIDEO_NAME,
-	.dev_groups = video_device_groups,
+	.dev_attrs = video_device_attrs,
 };
 
 struct video_device *video_devdata(struct file *file)
@@ -880,7 +876,6 @@ int __video_register_device(struct video_device *vdev, int type, int nr,
 
 	/* Should not happen since we thought this minor was free */
 	WARN_ON(video_device[vdev->minor] != NULL);
-	video_device[vdev->minor] = vdev;
 	vdev->index = get_index(vdev);
 	mutex_unlock(&videodev_lock);
 
@@ -944,6 +939,9 @@ int __video_register_device(struct video_device *vdev, int type, int nr,
 #endif
 	/* Part 6: Activate this minor. The char device can now be used. */
 	set_bit(V4L2_FL_REGISTERED, &vdev->flags);
+	mutex_lock(&videodev_lock);
+	video_device[vdev->minor] = vdev;
+	mutex_unlock(&videodev_lock);
 
 	return 0;
 
@@ -951,7 +949,6 @@ cleanup:
 	mutex_lock(&videodev_lock);
 	if (vdev->cdev)
 		cdev_del(vdev->cdev);
-	video_device[vdev->minor] = NULL;
 	devnode_clear(vdev);
 	mutex_unlock(&videodev_lock);
 	/* Mark this video device as never having been registered. */

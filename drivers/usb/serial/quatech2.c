@@ -62,7 +62,6 @@
 #define  MAX_BAUD_RATE              921600
 #define  DEFAULT_BAUD_RATE          9600
 
-#define QT2_READ_BUFFER_SIZE    512  /* size of read buffer */
 #define QT2_WRITE_BUFFER_SIZE   512  /* size of write buffer */
 #define QT2_WRITE_CONTROL_SIZE  5    /* control bytes used for a write */
 
@@ -113,7 +112,7 @@ struct qt2_serial_private {
 	unsigned char current_port;  /* current port for incoming data */
 
 	struct urb	*read_urb;   /* shared among all ports */
-	char		*read_buffer;
+	char		read_buffer[512];
 };
 
 struct qt2_port_private {
@@ -122,7 +121,7 @@ struct qt2_port_private {
 	spinlock_t urb_lock;
 	bool       urb_in_use;
 	struct urb *write_urb;
-	char       *write_buffer;
+	char       write_buffer[QT2_WRITE_BUFFER_SIZE];
 
 	spinlock_t  lock;
 	u8          shadowLSR;
@@ -144,7 +143,6 @@ static void qt2_release(struct usb_serial *serial)
 
 	usb_kill_urb(serial_priv->read_urb);
 	usb_free_urb(serial_priv->read_urb);
-	kfree(serial_priv->read_buffer);
 	kfree(serial_priv);
 }
 
@@ -682,7 +680,7 @@ static int qt2_setup_urbs(struct usb_serial *serial)
 			  usb_rcvbulkpipe(serial->dev,
 					  port0->bulk_in_endpointAddress),
 			  serial_priv->read_buffer,
-			  QT2_READ_BUFFER_SIZE,
+			  sizeof(serial_priv->read_buffer),
 			  qt2_read_bulk_callback, serial);
 
 	status = usb_submit_urb(serial_priv->read_urb, GFP_KERNEL);
@@ -717,12 +715,6 @@ static int qt2_attach(struct usb_serial *serial)
 		return -ENOMEM;
 	}
 
-	serial_priv->read_buffer = kmalloc(QT2_READ_BUFFER_SIZE, GFP_KERNEL);
-	if (!serial_priv->read_buffer) {
-		status = -ENOMEM;
-		goto err_buf;
-	}
-
 	usb_set_serial_data(serial, serial_priv);
 
 	status = qt2_setup_urbs(serial);
@@ -732,8 +724,6 @@ static int qt2_attach(struct usb_serial *serial)
 	return 0;
 
 attach_failed:
-	kfree(serial_priv->read_buffer);
-err_buf:
 	kfree(serial_priv);
 	return status;
 }
@@ -752,29 +742,21 @@ static int qt2_port_probe(struct usb_serial_port *port)
 	spin_lock_init(&port_priv->urb_lock);
 	port_priv->port = port;
 
-	port_priv->write_buffer = kmalloc(QT2_WRITE_BUFFER_SIZE, GFP_KERNEL);
-	if (!port_priv->write_buffer)
-		goto err_buf;
-
 	port_priv->write_urb = usb_alloc_urb(0, GFP_KERNEL);
-	if (!port_priv->write_urb)
-		goto err_urb;
-
+	if (!port_priv->write_urb) {
+		kfree(port_priv);
+		return -ENOMEM;
+	}
 	bEndpointAddress = serial->port[0]->bulk_out_endpointAddress;
 	usb_fill_bulk_urb(port_priv->write_urb, serial->dev,
 				usb_sndbulkpipe(serial->dev, bEndpointAddress),
 				port_priv->write_buffer,
-				QT2_WRITE_BUFFER_SIZE,
+				sizeof(port_priv->write_buffer),
 				qt2_write_bulk_callback, port);
 
 	usb_set_serial_port_data(port, port_priv);
 
 	return 0;
-err_urb:
-	kfree(port_priv->write_buffer);
-err_buf:
-	kfree(port_priv);
-	return -ENOMEM;
 }
 
 static int qt2_port_remove(struct usb_serial_port *port)
@@ -783,7 +765,6 @@ static int qt2_port_remove(struct usb_serial_port *port)
 
 	port_priv = usb_get_serial_port_data(port);
 	usb_free_urb(port_priv->write_urb);
-	kfree(port_priv->write_buffer);
 	kfree(port_priv);
 
 	return 0;

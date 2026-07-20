@@ -505,7 +505,7 @@ try_again:
 
 	old_fs = get_fs();
 	set_fs(KERNEL_DS);
-	result = snd_pcm_lib_write(snd->substream, (void __user *)buf, frames);
+	result = snd_pcm_lib_write(snd->substream, buf, frames);
 	if (result != frames) {
 		pr_err("snd_pcm_lib_write failed with err %d\n", (int)result);
 		set_fs(old_fs);

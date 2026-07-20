@@ -1848,7 +1848,7 @@ int ipmi_request_settime(ipmi_user_t      user,
 			 int              retries,
 			 unsigned int     retry_time_ms)
 {
-	unsigned char saddr = 0, lun = 0;
+	unsigned char saddr, lun;
 	int           rv;
 
 	if (!user)

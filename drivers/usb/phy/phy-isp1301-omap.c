@@ -40,7 +40,9 @@
 
 #include <mach/usb.h>
 
-#undef VERBOSE
+#ifndef	DEBUG
+#undef	VERBOSE
+#endif
 
 
 #define	DRIVER_VERSION	"24 August 2004"
@@ -385,6 +387,7 @@ static void b_idle(struct isp1301 *isp, const char *tag)
 static void
 dump_regs(struct isp1301 *isp, const char *label)
 {
+#ifdef	DEBUG
 	u8	ctrl = isp1301_get_u8(isp, ISP1301_OTG_CONTROL_1);
 	u8	status = isp1301_get_u8(isp, ISP1301_OTG_STATUS);
 	u8	src = isp1301_get_u8(isp, ISP1301_INTERRUPT_SOURCE);
@@ -393,6 +396,7 @@ dump_regs(struct isp1301 *isp, const char *label)
 		omap_readl(OTG_CTRL), label, state_name(isp),
 		ctrl, status, src);
 	/* mode control and irq enables don't change much */
+#endif
 }
 
 /*-------------------------------------------------------------------------*/

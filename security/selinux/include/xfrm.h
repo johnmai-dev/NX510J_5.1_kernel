@@ -51,13 +51,8 @@ int selinux_xfrm_skb_sid(struct sk_buff *skb, u32 *sid);
 
 static inline void selinux_xfrm_notify_policyload(void)
 {
-	struct net *net;
-
 	atomic_inc(&flow_cache_genid);
-	rtnl_lock();
-	for_each_net(net)
-		rt_genid_bump_all(net);
-	rtnl_unlock();
+	rt_genid_bump(&init_net);
 }
 #else
 static inline int selinux_xfrm_enabled(void)

@@ -92,8 +92,7 @@ config DUMMY_CONSOLE_ROWS
 
 config FRAMEBUFFER_CONSOLE
 	tristate "Framebuffer Console support"
-	depends on FB && !UML
-	select VT_HW_CONSOLE_BINDING
+	depends on FB
 	select CRC32
 	help
 	  Low-level framebuffer-based console driver.

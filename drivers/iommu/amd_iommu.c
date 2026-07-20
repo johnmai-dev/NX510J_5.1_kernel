@@ -456,10 +456,8 @@ static int iommu_init_device(struct device *dev)
 	}
 
 	ret = init_iommu_group(dev);
-	if (ret) {
-		free_dev_data(dev_data);
+	if (ret)
 		return ret;
-	}
 
 	if (pci_iommuv2_capable(pdev)) {
 		struct amd_iommu *iommu;

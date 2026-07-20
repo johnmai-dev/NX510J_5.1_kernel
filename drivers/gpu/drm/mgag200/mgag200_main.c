@@ -310,6 +310,13 @@ int mgag200_dumb_create(struct drm_file *file,
 	return 0;
 }
 
+int mgag200_dumb_destroy(struct drm_file *file,
+		     struct drm_device *dev,
+		     uint32_t handle)
+{
+	return drm_gem_handle_delete(file, handle);
+}
+
 int mgag200_gem_init_object(struct drm_gem_object *obj)
 {
 	BUG();
@@ -342,7 +349,7 @@ void mgag200_gem_free_object(struct drm_gem_object *obj)
 
 static inline u64 mgag200_bo_mmap_offset(struct mgag200_bo *bo)
 {
-	return drm_vma_node_offset_addr(&bo->bo.vma_node);
+	return bo->bo.addr_space_offset;
 }
 
 int

@@ -296,12 +296,10 @@ ip_set_eexist(int ret, u32 flags)
 
 /* Match elements marked with nomatch */
 static inline bool
-ip_set_enomatch(int ret, u32 flags, enum ipset_adt adt, struct ip_set *set)
+ip_set_enomatch(int ret, u32 flags, enum ipset_adt adt)
 {
 	return adt == IPSET_TEST &&
-	       (set->type->features & IPSET_TYPE_NOMATCH) &&
-	       ((flags >> 16) & IPSET_FLAG_NOMATCH) &&
-	       (ret > 0 || ret == -ENOTEMPTY);
+	       ret == -ENOTEMPTY && ((flags >> 16) & IPSET_FLAG_NOMATCH);
 }
 
 /* Check the NLA_F_NET_BYTEORDER flag */

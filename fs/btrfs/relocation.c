@@ -335,7 +335,7 @@ static void backref_tree_panic(struct rb_node *rb_node, int errno, u64 bytenr)
 	if (bnode->root)
 		fs_info = bnode->root->fs_info;
 	btrfs_panic(fs_info, errno, "Inconsistency in backref cache "
-		    "found at offset %llu\n", bytenr);
+		    "found at offset %llu\n", (unsigned long long)bytenr);
 }
 
 /*
@@ -588,7 +588,7 @@ static struct btrfs_root *read_fs_root(struct btrfs_fs_info *fs_info,
 	else
 		key.offset = (u64)-1;
 
-	return btrfs_get_fs_root(fs_info, &key, false);
+	return btrfs_read_fs_root_no_name(fs_info, &key);
 }
 
 #ifdef BTRFS_COMPAT_EXTENT_TREE_V0
@@ -639,11 +639,6 @@ int find_inline_backref(struct extent_buffer *leaf, int slot,
 	if (key.type == BTRFS_EXTENT_ITEM_KEY &&
 	    item_size <= sizeof(*ei) + sizeof(*bi)) {
 		WARN_ON(item_size < sizeof(*ei) + sizeof(*bi));
-		return 1;
-	}
-	if (key.type == BTRFS_METADATA_ITEM_KEY &&
-	    item_size <= sizeof(*ei)) {
-		WARN_ON(item_size < sizeof(*ei));
 		return 1;
 	}
 
@@ -1551,7 +1546,7 @@ static int get_new_location(struct inode *reloc_inode, u64 *new_bytenr,
 	       btrfs_file_extent_other_encoding(leaf, fi));
 
 	if (num_bytes != btrfs_file_extent_disk_num_bytes(leaf, fi)) {
-		ret = -EINVAL;
+		ret = 1;
 		goto out;
 	}
 
@@ -1582,7 +1577,7 @@ int replace_file_extents(struct btrfs_trans_handle *trans,
 	u64 end;
 	u32 nritems;
 	u32 i;
-	int ret = 0;
+	int ret;
 	int first = 1;
 	int dirty = 0;
 
@@ -1645,13 +1640,11 @@ int replace_file_extents(struct btrfs_trans_handle *trans,
 
 		ret = get_new_location(rc->data_inode, &new_bytenr,
 				       bytenr, num_bytes);
-		if (ret) {
-			/*
-			 * Don't have to abort since we've not changed anything
-			 * in the file extent yet.
-			 */
-			break;
+		if (ret > 0) {
+			WARN_ON(1);
+			continue;
 		}
+		BUG_ON(ret < 0);
 
 		btrfs_set_file_extent_disk_bytenr(leaf, fi, new_bytenr);
 		dirty = 1;
@@ -1661,24 +1654,18 @@ int replace_file_extents(struct btrfs_trans_handle *trans,
 					   num_bytes, parent,
 					   btrfs_header_owner(leaf),
 					   key.objectid, key.offset, 1);
-		if (ret) {
-			btrfs_abort_transaction(trans, root, ret);
-			break;
-		}
+		BUG_ON(ret);
 
 		ret = btrfs_free_extent(trans, root, bytenr, num_bytes,
 					parent, btrfs_header_owner(leaf),
 					key.objectid, key.offset, 1);
-		if (ret) {
-			btrfs_abort_transaction(trans, root, ret);
-			break;
-		}
+		BUG_ON(ret);
 	}
 	if (dirty)
 		btrfs_mark_buffer_dirty(leaf);
 	if (inode)
 		btrfs_add_delayed_iput(inode);
-	return ret;
+	return 0;
 }
 
 static noinline_for_stack
@@ -2330,13 +2317,8 @@ again:
 			BUG_ON(root->reloc_root != reloc_root);
 
 			ret = merge_reloc_root(rc, root);
-			if (ret) {
-				__update_reloc_root(reloc_root, 1);
-				free_extent_buffer(reloc_root->node);
-				free_extent_buffer(reloc_root->commit_root);
-				kfree(reloc_root);
+			if (ret)
 				goto out;
-			}
 		} else {
 			list_del_init(&reloc_root->root_list);
 		}
@@ -2363,6 +2345,9 @@ again:
 			root = read_fs_root(rc->extent_root->fs_info,
 					    objectid);
 			if (IS_ERR(root))
+				continue;
+
+			if (btrfs_root_refs(&root->root_item) == 0)
 				continue;
 
 			trans = btrfs_join_transaction(root);
@@ -3646,7 +3631,7 @@ int add_data_references(struct reloc_control *rc,
 	unsigned long ptr;
 	unsigned long end;
 	u32 blocksize = btrfs_level_size(rc->extent_root, 0);
-	int ret = 0;
+	int ret;
 	int err = 0;
 
 	eb = path->nodes[0];
@@ -3672,10 +3657,6 @@ int add_data_references(struct reloc_control *rc,
 						   eb, dref, blocks);
 		} else {
 			BUG();
-		}
-		if (ret) {
-			err = ret;
-			goto out;
 		}
 		ptr += btrfs_extent_inline_ref_size(key.type);
 	}
@@ -3722,7 +3703,6 @@ int add_data_references(struct reloc_control *rc,
 		}
 		path->slots[0]++;
 	}
-out:
 	btrfs_release_path(path);
 	if (err)
 		free_block_list(blocks);
@@ -4242,14 +4222,15 @@ int btrfs_relocate_block_group(struct btrfs_root *extent_root, u64 group_start)
 	}
 
 	printk(KERN_INFO "btrfs: relocating block group %llu flags %llu\n",
-	       rc->block_group->key.objectid, rc->block_group->flags);
+	       (unsigned long long)rc->block_group->key.objectid,
+	       (unsigned long long)rc->block_group->flags);
 
 	ret = btrfs_start_all_delalloc_inodes(fs_info, 0);
 	if (ret < 0) {
 		err = ret;
 		goto out;
 	}
-	btrfs_wait_all_ordered_extents(fs_info);
+	btrfs_wait_all_ordered_extents(fs_info, 0);
 
 	while (1) {
 		mutex_lock(&fs_info->cleaner_mutex);
@@ -4264,7 +4245,7 @@ int btrfs_relocate_block_group(struct btrfs_root *extent_root, u64 group_start)
 			break;
 
 		printk(KERN_INFO "btrfs: found %llu extents\n",
-			rc->extents_found);
+			(unsigned long long)rc->extents_found);
 
 		if (rc->stage == MOVE_DATA_EXTENTS && rc->found_file_extent) {
 			btrfs_wait_ordered_range(rc->data_inode, 0, (u64)-1);
@@ -4510,19 +4491,19 @@ out:
 	return ret;
 }
 
-int btrfs_reloc_cow_block(struct btrfs_trans_handle *trans,
-			  struct btrfs_root *root, struct extent_buffer *buf,
-			  struct extent_buffer *cow)
+void btrfs_reloc_cow_block(struct btrfs_trans_handle *trans,
+			   struct btrfs_root *root, struct extent_buffer *buf,
+			   struct extent_buffer *cow)
 {
 	struct reloc_control *rc;
 	struct backref_node *node;
 	int first_cow = 0;
 	int level;
-	int ret = 0;
+	int ret;
 
 	rc = root->fs_info->reloc_ctl;
 	if (!rc)
-		return 0;
+		return;
 
 	BUG_ON(rc->stage == UPDATE_DATA_PTRS &&
 	       root->root_key.objectid == BTRFS_DATA_RELOC_TREE_OBJECTID);
@@ -4558,9 +4539,10 @@ int btrfs_reloc_cow_block(struct btrfs_trans_handle *trans,
 			rc->nodes_relocated += buf->len;
 	}
 
-	if (level == 0 && first_cow && rc->stage == UPDATE_DATA_PTRS)
+	if (level == 0 && first_cow && rc->stage == UPDATE_DATA_PTRS) {
 		ret = replace_file_extents(trans, rc, root, cow);
-	return ret;
+		BUG_ON(ret);
+	}
 }
 
 /*

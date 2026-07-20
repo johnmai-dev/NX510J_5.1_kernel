@@ -1082,17 +1082,14 @@ flash_temp:
 	}
 
 	tmpl_hdr = ahw->fw_dump.tmpl_hdr;
-	tmpl_hdr->drv_cap_mask = tmpl_hdr->cap_mask;
-	dev_info(&adapter->pdev->dev,
-		 "Default minidump capture mask 0x%x\n",
-		 tmpl_hdr->cap_mask);
+	tmpl_hdr->drv_cap_mask = QLCNIC_DUMP_MASK_DEF;
 
 	if ((tmpl_hdr->version & 0xfffff) >= 0x20001)
 		ahw->fw_dump.use_pex_dma = true;
 	else
 		ahw->fw_dump.use_pex_dma = false;
 
-	qlcnic_enable_fw_dump_state(adapter);
+	ahw->fw_dump.enable = 1;
 
 	return 0;
 }
@@ -1115,11 +1112,7 @@ int qlcnic_dump_fw(struct qlcnic_adapter *adapter)
 
 	ahw = adapter->ahw;
 
-	/* Return if we don't have firmware dump template header */
-	if (!tmpl_hdr)
-		return -EIO;
-
-	if (!qlcnic_check_fw_dump_state(adapter)) {
+	if (!fw_dump->enable) {
 		dev_info(&adapter->pdev->dev, "Dump not enabled\n");
 		return -EIO;
 	}

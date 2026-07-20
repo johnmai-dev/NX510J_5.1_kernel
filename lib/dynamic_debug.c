@@ -309,7 +309,7 @@ static int ddebug_parse_query(char *words[], int nwords,
 			struct ddebug_query *query, const char *modname)
 {
 	unsigned int i;
-	int rc = 0;
+	int rc;
 
 	/* check we have an even number of words */
 	if (nwords % 2 != 0) {

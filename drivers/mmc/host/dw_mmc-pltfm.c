@@ -23,7 +23,6 @@
 #include <linux/of.h>
 
 #include "dw_mmc.h"
-#include "dw_mmc-pltfm.h"
 
 int dw_mci_pltfm_register(struct platform_device *pdev,
 				const struct dw_mci_drv_data *drv_data)

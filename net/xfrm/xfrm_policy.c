@@ -308,7 +308,7 @@ void xfrm_policy_destroy(struct xfrm_policy *policy)
 {
 	BUG_ON(!policy->walk.dead);
 
-	if (del_timer(&policy->timer) || del_timer(&policy->polq.hold_timer))
+	if (del_timer(&policy->timer))
 		BUG();
 
 	security_xfrm_policy_free(policy->security);
@@ -336,8 +336,7 @@ static void xfrm_policy_kill(struct xfrm_policy *policy)
 
 	atomic_inc(&policy->genid);
 
-	if (del_timer(&policy->polq.hold_timer))
-		xfrm_pol_put(policy);
+	del_timer(&policy->polq.hold_timer);
 	xfrm_queue_purge(&policy->polq.hold_queue);
 
 	if (del_timer(&policy->timer))
@@ -592,8 +591,7 @@ static void xfrm_policy_requeue(struct xfrm_policy *old,
 
 	spin_lock_bh(&pq->hold_queue.lock);
 	skb_queue_splice_init(&pq->hold_queue, &list);
-	if (del_timer(&pq->hold_timer))
-		xfrm_pol_put(old);
+	del_timer(&pq->hold_timer);
 	spin_unlock_bh(&pq->hold_queue.lock);
 
 	if (skb_queue_empty(&list))
@@ -604,8 +602,7 @@ static void xfrm_policy_requeue(struct xfrm_policy *old,
 	spin_lock_bh(&pq->hold_queue.lock);
 	skb_queue_splice(&list, &pq->hold_queue);
 	pq->timeout = XFRM_QUEUE_TMO_MIN;
-	if (!mod_timer(&pq->hold_timer, jiffies))
-		xfrm_pol_hold(new);
+	mod_timer(&pq->hold_timer, jiffies);
 	spin_unlock_bh(&pq->hold_queue.lock);
 }
 
@@ -663,13 +660,7 @@ int xfrm_policy_insert(int dir, struct xfrm_policy *policy, int excl)
 	xfrm_pol_hold(policy);
 	net->xfrm.policy_count[dir]++;
 	atomic_inc(&flow_cache_genid);
-
-	/* After previous checking, family can either be AF_INET or AF_INET6 */
-	if (policy->family == AF_INET)
-		rt_genid_bump_ipv4(net);
-	else
-		rt_genid_bump_ipv6(net);
-
+	rt_genid_bump(net);
 	if (delpol) {
 		xfrm_policy_requeue(delpol, policy);
 		__xfrm_policy_unlink(delpol, dir);
@@ -1775,10 +1766,6 @@ static void xfrm_policy_queue_process(unsigned long arg)
 
 	spin_lock(&pq->hold_queue.lock);
 	skb = skb_peek(&pq->hold_queue);
-	if (!skb) {
-		spin_unlock(&pq->hold_queue.lock);
-		goto out;
-	}
 	dst = skb_dst(skb);
 	sk = skb->sk;
 	xfrm_decode_session(skb, &fl, dst->ops->family);
@@ -1797,9 +1784,8 @@ static void xfrm_policy_queue_process(unsigned long arg)
 			goto purge_queue;
 
 		pq->timeout = pq->timeout << 1;
-		if (!mod_timer(&pq->hold_timer, jiffies + pq->timeout))
-			xfrm_pol_hold(pol);
-	goto out;
+		mod_timer(&pq->hold_timer, jiffies + pq->timeout);
+		return;
 	}
 
 	dst_release(dst);
@@ -1833,14 +1819,11 @@ static void xfrm_policy_queue_process(unsigned long arg)
 		dev_put(dev);
 	}
 
-out:
-	xfrm_pol_put(pol);
 	return;
 
 purge_queue:
 	pq->timeout = 0;
 	xfrm_queue_purge(&pq->hold_queue);
-	xfrm_pol_put(pol);
 }
 
 static int xdst_queue_output(struct sk_buff *skb)
@@ -1848,8 +1831,7 @@ static int xdst_queue_output(struct sk_buff *skb)
 	unsigned long sched_next;
 	struct dst_entry *dst = skb_dst(skb);
 	struct xfrm_dst *xdst = (struct xfrm_dst *) dst;
-	struct xfrm_policy *pol = xdst->pols[0];
-	struct xfrm_policy_queue *pq = &pol->polq;
+	struct xfrm_policy_queue *pq = &xdst->pols[0]->polq;
 
 	if (pq->hold_queue.qlen > XFRM_MAX_QUEUE_LEN) {
 		kfree_skb(skb);
@@ -1869,12 +1851,10 @@ static int xdst_queue_output(struct sk_buff *skb)
 	if (del_timer(&pq->hold_timer)) {
 		if (time_before(pq->hold_timer.expires, sched_next))
 			sched_next = pq->hold_timer.expires;
-		xfrm_pol_put(pol);
 	}
 
 	__skb_queue_tail(&pq->hold_queue, skb);
-	if (!mod_timer(&pq->hold_timer, sched_next))
-		xfrm_pol_hold(pol);
+	mod_timer(&pq->hold_timer, sched_next);
 
 	spin_unlock_bh(&pq->hold_queue.lock);
 
@@ -2146,6 +2126,8 @@ restart:
 		 * have the xfrm_state's. We need to wait for KM to
 		 * negotiate new SA's or bail out with error.*/
 		if (net->xfrm.sysctl_larval_drop) {
+			/* EREMOTE tells the caller to generate
+			 * a one-shot blackhole route. */
 			dst_release(dst);
 			xfrm_pols_put(pols, drop_pols);
 			XFRM_INC_STATS(net, LINUX_MIB_XFRMOUTNOSTATES);

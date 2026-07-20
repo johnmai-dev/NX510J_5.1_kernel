@@ -26,7 +26,7 @@
 #include <linux/clk.h>
 #include <linux/io.h>
 #include <linux/module.h>
-#include <linux/gpio.h>
+#include <asm/gpio.h>
 
 
 #define SPI_FIFO_SIZE 4

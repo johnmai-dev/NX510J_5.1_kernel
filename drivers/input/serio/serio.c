@@ -732,20 +732,19 @@ EXPORT_SYMBOL(serio_unregister_child_port);
  * Serio driver operations
  */
 
-static ssize_t description_show(struct device_driver *drv, char *buf)
+static ssize_t serio_driver_show_description(struct device_driver *drv, char *buf)
 {
 	struct serio_driver *driver = to_serio_driver(drv);
 	return sprintf(buf, "%s\n", driver->description ? driver->description : "(none)");
 }
-static DRIVER_ATTR_RO(description);
 
-static ssize_t bind_mode_show(struct device_driver *drv, char *buf)
+static ssize_t serio_driver_show_bind_mode(struct device_driver *drv, char *buf)
 {
 	struct serio_driver *serio_drv = to_serio_driver(drv);
 	return sprintf(buf, "%s\n", serio_drv->manual_bind ? "manual" : "auto");
 }
 
-static ssize_t bind_mode_store(struct device_driver *drv, const char *buf, size_t count)
+static ssize_t serio_driver_set_bind_mode(struct device_driver *drv, const char *buf, size_t count)
 {
 	struct serio_driver *serio_drv = to_serio_driver(drv);
 	int retval;
@@ -761,14 +760,14 @@ static ssize_t bind_mode_store(struct device_driver *drv, const char *buf, size_
 
 	return retval;
 }
-static DRIVER_ATTR_RW(bind_mode);
 
-static struct attribute *serio_driver_attrs[] = {
-	&driver_attr_description.attr,
-	&driver_attr_bind_mode.attr,
-	NULL,
+
+static struct driver_attribute serio_driver_attrs[] = {
+	__ATTR(description, S_IRUGO, serio_driver_show_description, NULL),
+	__ATTR(bind_mode, S_IWUSR | S_IRUGO,
+		serio_driver_show_bind_mode, serio_driver_set_bind_mode),
+	__ATTR_NULL
 };
-ATTRIBUTE_GROUPS(serio_driver);
 
 static int serio_driver_probe(struct device *dev)
 {
@@ -997,7 +996,7 @@ EXPORT_SYMBOL(serio_interrupt);
 static struct bus_type serio_bus = {
 	.name		= "serio",
 	.dev_attrs	= serio_device_attrs,
-	.drv_groups	= serio_driver_groups,
+	.drv_attrs	= serio_driver_attrs,
 	.match		= serio_bus_match,
 	.uevent		= serio_uevent,
 	.probe		= serio_driver_probe,

@@ -15,11 +15,18 @@
  * 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#undef DEBUG
 #undef VERBOSE
 
-#ifdef VERBOSE
-#define VDBG(fmt, args...) pr_debug("[%s]  " fmt , \
+#ifdef DEBUG
+#define DBG(fmt, args...) printk(KERN_DEBUG "[%s]  " fmt , \
 				 __func__, ## args)
+#else
+#define DBG(fmt, args...)	do {} while (0)
+#endif
+
+#ifdef VERBOSE
+#define VDBG		DBG
 #else
 #define VDBG(stuff...)	do {} while (0)
 #endif

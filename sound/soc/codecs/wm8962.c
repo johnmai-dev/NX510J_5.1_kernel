@@ -2619,6 +2619,8 @@ static int wm8962_set_dai_sysclk(struct snd_soc_dai *dai, int clk_id,
 
 	wm8962->sysclk_rate = freq;
 
+	wm8962_configure_bclk(codec);
+
 	return 0;
 }
 
@@ -3051,9 +3053,8 @@ static irqreturn_t wm8962_irq(int irq, void *data)
 
 		pm_wakeup_event(dev, 300);
 
-		queue_delayed_work(system_power_efficient_wq,
-				   &wm8962->mic_work,
-				   msecs_to_jiffies(250));
+		schedule_delayed_work(&wm8962->mic_work,
+				      msecs_to_jiffies(250));
 	}
 
 	return IRQ_HANDLED;
@@ -3181,7 +3182,7 @@ static ssize_t wm8962_beep_set(struct device *dev,
 	long int time;
 	int ret;
 
-	ret = kstrtol(buf, 10, &time);
+	ret = strict_strtol(buf, 10, &time);
 	if (ret != 0)
 		return ret;
 

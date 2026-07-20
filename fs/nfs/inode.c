@@ -38,6 +38,7 @@
 #include <linux/slab.h>
 #include <linux/compat.h>
 #include <linux/freezer.h>
+#include <linux/crc32.h>
 
 #include <asm/uaccess.h>
 
@@ -51,8 +52,6 @@
 #include "pnfs.h"
 #include "nfs.h"
 #include "netns.h"
-
-#include "nfstrace.h"
 
 #define NFSDBG_FACILITY		NFSDBG_VFS
 
@@ -434,8 +433,6 @@ nfs_setattr(struct dentry *dentry, struct iattr *attr)
 	if ((attr->ia_valid & ~(ATTR_FILE|ATTR_OPEN)) == 0)
 		return 0;
 
-	trace_nfs_setattr_enter(inode);
-
 	/* Write all dirty data */
 	if (S_ISREG(inode->i_mode)) {
 		nfs_inode_dio_wait(inode);
@@ -455,7 +452,6 @@ nfs_setattr(struct dentry *dentry, struct iattr *attr)
 		nfs_refresh_inode(inode, fattr);
 	nfs_free_fattr(fattr);
 out:
-	trace_nfs_setattr_exit(inode, error);
 	return error;
 }
 EXPORT_SYMBOL_GPL(nfs_setattr);
@@ -471,6 +467,7 @@ EXPORT_SYMBOL_GPL(nfs_setattr);
  */
 static int nfs_vmtruncate(struct inode * inode, loff_t offset)
 {
+	loff_t oldsize;
 	int err;
 
 	err = inode_newsize_ok(inode, offset);
@@ -478,10 +475,11 @@ static int nfs_vmtruncate(struct inode * inode, loff_t offset)
 		goto out;
 
 	spin_lock(&inode->i_lock);
+	oldsize = inode->i_size;
 	i_size_write(inode, offset);
 	spin_unlock(&inode->i_lock);
 
-	truncate_pagecache(inode, offset);
+	truncate_pagecache(inode, oldsize, offset);
 out:
 	return err;
 }
@@ -523,7 +521,6 @@ int nfs_getattr(struct vfsmount *mnt, struct dentry *dentry, struct kstat *stat)
 	int need_atime = NFS_I(inode)->cache_validity & NFS_INO_INVALID_ATIME;
 	int err = 0;
 
-	trace_nfs_getattr_enter(inode);
 	/* Flush out writes to the server in order to update c/mtime.  */
 	if (S_ISREG(inode->i_mode)) {
 		nfs_inode_dio_wait(inode);
@@ -554,7 +551,6 @@ int nfs_getattr(struct vfsmount *mnt, struct dentry *dentry, struct kstat *stat)
 		stat->ino = nfs_compat_user_ino64(NFS_FILEID(inode));
 	}
 out:
-	trace_nfs_getattr_exit(inode, err);
 	return err;
 }
 EXPORT_SYMBOL_GPL(nfs_getattr);
@@ -800,8 +796,6 @@ __nfs_revalidate_inode(struct nfs_server *server, struct inode *inode)
 	dfprintk(PAGECACHE, "NFS: revalidating (%s/%Ld)\n",
 		inode->i_sb->s_id, (long long)NFS_FILEID(inode));
 
-	trace_nfs_revalidate_inode_enter(inode);
-
 	if (is_bad_inode(inode))
 		goto out;
 	if (NFS_STALE(inode))
@@ -843,7 +837,6 @@ __nfs_revalidate_inode(struct nfs_server *server, struct inode *inode)
 
  out:
 	nfs_free_fattr(fattr);
-	trace_nfs_revalidate_inode_exit(inode, status);
 	return status;
 }
 
@@ -893,7 +886,6 @@ static int nfs_invalidate_mapping(struct inode *inode, struct address_space *map
 	spin_unlock(&inode->i_lock);
 	nfs_inc_stats(inode, NFSIOS_DATAINVALIDATE);
 	nfs_fscache_wait_on_invalidate(inode);
-
 	dfprintk(PAGECACHE, "NFS: (%s/%Ld) data cache invalidated\n",
 			inode->i_sb->s_id, (long long)NFS_FILEID(inode));
 	return 0;
@@ -927,12 +919,8 @@ int nfs_revalidate_mapping(struct inode *inode, struct address_space *mapping)
 		if (ret < 0)
 			goto out;
 	}
-	if (nfsi->cache_validity & NFS_INO_INVALID_DATA) {
-		trace_nfs_invalidate_mapping_enter(inode);
+	if (nfsi->cache_validity & NFS_INO_INVALID_DATA)
 		ret = nfs_invalidate_mapping(inode, mapping);
-		trace_nfs_invalidate_mapping_exit(inode, ret);
-	}
-
 out:
 	return ret;
 }
@@ -1112,7 +1100,7 @@ u32 _nfs_display_fhandle_hash(const struct nfs_fh *fh)
 {
 	/* wireshark uses 32-bit AUTODIN crc and does a bitwise
 	 * not on the result */
-	return nfs_fhandle_hash(fh);
+	return ~crc32(0xFFFFFFFF, &fh->data[0], fh->size);
 }
 
 /*
@@ -1191,17 +1179,9 @@ static int nfs_inode_attrs_need_update(const struct inode *inode, const struct n
 
 static int nfs_refresh_inode_locked(struct inode *inode, struct nfs_fattr *fattr)
 {
-	int ret;
-
-	trace_nfs_refresh_inode_enter(inode);
-
 	if (nfs_inode_attrs_need_update(inode, fattr))
-		ret = nfs_update_inode(inode, fattr);
-	else
-		ret = nfs_check_inode_attributes(inode, fattr);
-
-	trace_nfs_refresh_inode_exit(inode, ret);
-	return ret;
+		return nfs_update_inode(inode, fattr);
+	return nfs_check_inode_attributes(inode, fattr);
 }
 
 /**

@@ -296,23 +296,9 @@ int sm_ll_lookup_bitmap(struct ll_disk *ll, dm_block_t b, uint32_t *result)
 	return dm_tm_unlock(ll->tm, blk);
 }
 
-static int sm_ll_lookup_big_ref_count(struct ll_disk *ll, dm_block_t b,
-				      uint32_t *result)
-{
-	__le32 le_rc;
-	int r;
-
-	r = dm_btree_lookup(&ll->ref_count_info, ll->ref_count_root, &b, &le_rc);
-	if (r < 0)
-		return r;
-
-	*result = le32_to_cpu(le_rc);
-
-	return r;
-}
-
 int sm_ll_lookup(struct ll_disk *ll, dm_block_t b, uint32_t *result)
 {
+	__le32 le_rc;
 	int r = sm_ll_lookup_bitmap(ll, b, result);
 
 	if (r)
@@ -321,7 +307,13 @@ int sm_ll_lookup(struct ll_disk *ll, dm_block_t b, uint32_t *result)
 	if (*result != 3)
 		return r;
 
-	return sm_ll_lookup_big_ref_count(ll, b, result);
+	r = dm_btree_lookup(&ll->ref_count_info, ll->ref_count_root, &b, &le_rc);
+	if (r < 0)
+		return r;
+
+	*result = le32_to_cpu(le_rc);
+
+	return r;
 }
 
 int sm_ll_find_free_block(struct ll_disk *ll, dm_block_t begin,
@@ -384,12 +376,11 @@ int sm_ll_find_free_block(struct ll_disk *ll, dm_block_t begin,
 	return -ENOSPC;
 }
 
-static int sm_ll_mutate(struct ll_disk *ll, dm_block_t b,
-			uint32_t (*mutator)(void *context, uint32_t old),
-			void *context, enum allocation_event *ev)
+int sm_ll_insert(struct ll_disk *ll, dm_block_t b,
+		 uint32_t ref_count, enum allocation_event *ev)
 {
 	int r;
-	uint32_t bit, old, ref_count;
+	uint32_t bit, old;
 	struct dm_block *nb;
 	dm_block_t index = b;
 	struct disk_index_entry ie_disk;
@@ -411,14 +402,6 @@ static int sm_ll_mutate(struct ll_disk *ll, dm_block_t b,
 
 	bm_le = dm_bitmap_data(nb);
 	old = sm_lookup_bitmap(bm_le, bit);
-
-	if (old > 2) {
-		r = sm_ll_lookup_big_ref_count(ll, b, &old);
-		if (r < 0)
-			return r;
-	}
-
-	ref_count = mutator(context, old);
 
 	if (ref_count <= 2) {
 		sm_set_bitmap(bm_le, bit, ref_count);
@@ -469,35 +452,31 @@ static int sm_ll_mutate(struct ll_disk *ll, dm_block_t b,
 	return ll->save_ie(ll, index, &ie_disk);
 }
 
-static uint32_t set_ref_count(void *context, uint32_t old)
-{
-	return *((uint32_t *) context);
-}
-
-int sm_ll_insert(struct ll_disk *ll, dm_block_t b,
-		 uint32_t ref_count, enum allocation_event *ev)
-{
-	return sm_ll_mutate(ll, b, set_ref_count, &ref_count, ev);
-}
-
-static uint32_t inc_ref_count(void *context, uint32_t old)
-{
-	return old + 1;
-}
-
 int sm_ll_inc(struct ll_disk *ll, dm_block_t b, enum allocation_event *ev)
 {
-	return sm_ll_mutate(ll, b, inc_ref_count, NULL, ev);
-}
+	int r;
+	uint32_t rc;
 
-static uint32_t dec_ref_count(void *context, uint32_t old)
-{
-	return old - 1;
+	r = sm_ll_lookup(ll, b, &rc);
+	if (r)
+		return r;
+
+	return sm_ll_insert(ll, b, rc + 1, ev);
 }
 
 int sm_ll_dec(struct ll_disk *ll, dm_block_t b, enum allocation_event *ev)
 {
-	return sm_ll_mutate(ll, b, dec_ref_count, NULL, ev);
+	int r;
+	uint32_t rc;
+
+	r = sm_ll_lookup(ll, b, &rc);
+	if (r)
+		return r;
+
+	if (!rc)
+		return -EINVAL;
+
+	return sm_ll_insert(ll, b, rc - 1, ev);
 }
 
 int sm_ll_commit(struct ll_disk *ll)

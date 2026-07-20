@@ -54,7 +54,7 @@ struct res_counter {
 	struct res_counter *parent;
 };
 
-#define RES_COUNTER_MAX ULLONG_MAX
+#define RESOURCE_MAX (unsigned long long)LLONG_MAX
 
 /**
  * Helpers to interact with userspace

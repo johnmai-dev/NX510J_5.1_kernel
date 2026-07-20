@@ -99,7 +99,7 @@ static int *check_rtc_access_enable(struct nuc900_rtc *nuc900_rtc)
 	if (!timeout)
 		return ERR_PTR(-EPERM);
 
-	return NULL;
+	return 0;
 }
 
 static int nuc900_rtc_bcd2bin(unsigned int timereg,
