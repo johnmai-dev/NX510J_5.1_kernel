@@ -707,11 +707,6 @@ task_subsys_state(struct task_struct *task, int subsys_id)
 	return task_subsys_state_check(task, subsys_id, false);
 }
 
-/* v3.12+ name */
-#define task_css(task, subsys_id) task_subsys_state((task), (subsys_id))
-#define task_css_check(task, subsys_id, c) task_subsys_state_check((task), (subsys_id), (c))
-
-
 static inline struct cgroup* task_cgroup(struct task_struct *task,
 					       int subsys_id)
 {
@@ -899,9 +894,4 @@ static inline int cgroup_attach_task_all(struct task_struct *from,
 
 #endif /* !CONFIG_CGROUPS */
 
-
-static inline struct cgroup_subsys_state *css_parent(struct cgroup_subsys_state *css)
-{
-	return css->parent;
-}
 #endif /* _LINUX_CGROUP_H */

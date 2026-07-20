@@ -29,6 +29,12 @@
 
 #define PRIOMAP_MIN_SZ		128
 
+static inline struct cgroup_netprio_state *cgrp_netprio_state(struct cgroup *cgrp)
+{
+	return container_of(cgroup_subsys_state(cgrp, net_prio_subsys_id),
+			    struct cgroup_netprio_state, css);
+}
+
 /*
  * Extend @dev->priomap so that it's large enough to accomodate
  * @target_idx.  @dev->priomap.priomap_len > @target_idx after successful
@@ -81,70 +87,67 @@ static int extend_netdev_table(struct net_device *dev, u32 target_idx)
 
 /**
  * netprio_prio - return the effective netprio of a cgroup-net_device pair
- * @css: css part of the target pair
+ * @cgrp: cgroup part of the target pair
  * @dev: net_device part of the target pair
  *
  * Should be called under RCU read or rtnl lock.
  */
-static u32 netprio_prio(struct cgroup_subsys_state *css, struct net_device *dev)
+static u32 netprio_prio(struct cgroup *cgrp, struct net_device *dev)
 {
 	struct netprio_map *map = rcu_dereference_rtnl(dev->priomap);
-	int id = css->cgroup->id;
 
-	if (map && id < map->priomap_len)
-		return map->priomap[id];
+	if (map && cgrp->id < map->priomap_len)
+		return map->priomap[cgrp->id];
 	return 0;
 }
 
 /**
  * netprio_set_prio - set netprio on a cgroup-net_device pair
- * @css: css part of the target pair
+ * @cgrp: cgroup part of the target pair
  * @dev: net_device part of the target pair
  * @prio: prio to set
  *
- * Set netprio to @prio on @css-@dev pair.  Should be called under rtnl
+ * Set netprio to @prio on @cgrp-@dev pair.  Should be called under rtnl
  * lock and may fail under memory pressure for non-zero @prio.
  */
-static int netprio_set_prio(struct cgroup_subsys_state *css,
-			    struct net_device *dev, u32 prio)
+static int netprio_set_prio(struct cgroup *cgrp, struct net_device *dev,
+			    u32 prio)
 {
 	struct netprio_map *map;
-	int id = css->cgroup->id;
 	int ret;
 
 	/* avoid extending priomap for zero writes */
 	map = rtnl_dereference(dev->priomap);
-	if (!prio && (!map || map->priomap_len <= id))
+	if (!prio && (!map || map->priomap_len <= cgrp->id))
 		return 0;
 
-	ret = extend_netdev_table(dev, id);
+	ret = extend_netdev_table(dev, cgrp->id);
 	if (ret)
 		return ret;
 
 	map = rtnl_dereference(dev->priomap);
-	map->priomap[id] = prio;
+	map->priomap[cgrp->id] = prio;
 	return 0;
 }
 
-static struct cgroup_subsys_state *
-cgrp_css_alloc(struct cgroup_subsys_state *parent_css)
+static struct cgroup_subsys_state *cgrp_css_alloc(struct cgroup *cgrp)
 {
-	struct cgroup_subsys_state *css;
+	struct cgroup_netprio_state *cs;
 
-	css = kzalloc(sizeof(*css), GFP_KERNEL);
-	if (!css)
+	cs = kzalloc(sizeof(*cs), GFP_KERNEL);
+	if (!cs)
 		return ERR_PTR(-ENOMEM);
 
-	return css;
+	return &cs->css;
 }
 
-static int cgrp_css_online(struct cgroup_subsys_state *css)
+static int cgrp_css_online(struct cgroup *cgrp)
 {
-	struct cgroup_subsys_state *parent_css = css_parent(css);
+	struct cgroup *parent = cgrp->parent;
 	struct net_device *dev;
 	int ret = 0;
 
-	if (!parent_css)
+	if (!parent)
 		return 0;
 
 	rtnl_lock();
@@ -153,9 +156,9 @@ static int cgrp_css_online(struct cgroup_subsys_state *css)
 	 * onlining, there is no need to clear them on offline.
 	 */
 	for_each_netdev(&init_net, dev) {
-		u32 prio = netprio_prio(parent_css, dev);
+		u32 prio = netprio_prio(parent, dev);
 
-		ret = netprio_set_prio(css, dev, prio);
+		ret = netprio_set_prio(cgrp, dev, prio);
 		if (ret)
 			break;
 	}
@@ -163,29 +166,29 @@ static int cgrp_css_online(struct cgroup_subsys_state *css)
 	return ret;
 }
 
-static void cgrp_css_free(struct cgroup_subsys_state *css)
+static void cgrp_css_free(struct cgroup *cgrp)
 {
-	kfree(css);
+	kfree(cgrp_netprio_state(cgrp));
 }
 
-static u64 read_prioidx(struct cgroup_subsys_state *css, struct cftype *cft)
+static u64 read_prioidx(struct cgroup *cgrp, struct cftype *cft)
 {
-	return css->cgroup->id;
+	return cgrp->id;
 }
 
-static int read_priomap(struct cgroup_subsys_state *css, struct cftype *cft,
+static int read_priomap(struct cgroup *cont, struct cftype *cft,
 			struct cgroup_map_cb *cb)
 {
 	struct net_device *dev;
 
 	rcu_read_lock();
 	for_each_netdev_rcu(&init_net, dev)
-		cb->fill(cb, dev->name, netprio_prio(css, dev));
+		cb->fill(cb, dev->name, netprio_prio(cont, dev));
 	rcu_read_unlock();
 	return 0;
 }
 
-static int write_priomap(struct cgroup_subsys_state *css, struct cftype *cft,
+static int write_priomap(struct cgroup *cgrp, struct cftype *cft,
 			 const char *buffer)
 {
 	char devname[IFNAMSIZ + 1];
@@ -202,7 +205,7 @@ static int write_priomap(struct cgroup_subsys_state *css, struct cftype *cft,
 
 	rtnl_lock();
 
-	ret = netprio_set_prio(css, dev, prio);
+	ret = netprio_set_prio(cgrp, dev, prio);
 
 	rtnl_unlock();
 	dev_put(dev);
@@ -218,13 +221,12 @@ static int update_netprio(const void *v, struct file *file, unsigned n)
 	return 0;
 }
 
-static void net_prio_attach(struct cgroup_subsys_state *css,
-			    struct cgroup_taskset *tset)
+static void net_prio_attach(struct cgroup *cgrp, struct cgroup_taskset *tset)
 {
 	struct task_struct *p;
 	void *v;
 
-	cgroup_taskset_for_each(p, css, tset) {
+	cgroup_taskset_for_each(p, cgrp, tset) {
 		task_lock(p);
 		v = (void *)(unsigned long)task_netprioidx(p);
 		iterate_fd(p->files, 0, update_netprio, v);
