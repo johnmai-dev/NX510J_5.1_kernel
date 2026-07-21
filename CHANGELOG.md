@@ -273,7 +273,7 @@ pstore/日志路径：
 - MPM groundwork 将旧 `irq_set_pending/check_irq_resend` 改为 `generic_handle_irq`，更新 devm 映射 API，并移除 4.4 不再提供的 `gic_arch_extn`。
 - 这些改动随源码保留，但最终配置关闭 MPM，因此未进入最终 Image；深睡/GIC 全局唤醒仍需单独移植和真机专项验证。
 - 同类根因还影响 vendor SCM：显式把 `CONFIG_MSM_SCM` 对应的 `scm.o/scm-boot.o/scm-mpu.o` 接入 `ARCH_MSM`，并导出 MobiCore 模块所需的 `__dma_flush_range`。
-- 最终构建配置 SHA-256：`6331674d904974d04d81d0b02cf83103fb758d82fc92aff403e540b927658cd8`。
+- 最终干净构建配置 SHA-256：`6331674d904974d04d81d0b02cf83103fb758d82fc92aff403e540b927658cd8`。
 
 ### 最终产物
 
@@ -292,9 +292,20 @@ pstore/日志路径：
   - `mmc_test.ko`：`8960a24933fb8699a9d72bd1f984a3e6db74fcb3a775d4df777cd6812104521b`
   - `spidev.ko`：`91f2eefee4d87b8cdc77e2e72910abe3c814a472a2b7941902b61bba52b4dbbd`
   - `br_netfilter.ko`：`7290ba59452f1c3b36c9b9204fe69a835e8e0f9bc82d4e54b3cf0709d7cca120`
-- NX510J 两份 defconfig 与最终 `.config` 均设置 `# CONFIG_LOCALVERSION_AUTO is not set`，固定 release/vermagic 为 `4.4.302-perf+`；源码追溯由 manifest 中的 Git HEAD 完成。
+- NX510J 两份 defconfig 与最终 `.config` 均设置 `# CONFIG_LOCALVERSION_AUTO is not set`。本次 release/vermagic 实际为 `4.4.302-perf+`；尾部 `+` 是 Linux 4.4 `scripts/setlocalversion` 在当前提交不位于 signed/annotated tag 且构建命令未显式传入 `LOCALVERSION=` 时的预期行为，不代表工作树为 dirty。7 个模块的 vermagic 均已核对一致。
 - 最终构建固定 `KBUILD_BUILD_USER=nx510j`、`KBUILD_BUILD_HOST=Jarvis-Lan`、`KBUILD_BUILD_VERSION=1`、`KBUILD_BUILD_TIMESTAMP=2026-07-22T00:00:00Z`，最终 SHA-256 必须来自提交后的干净重建。
 - 最终提交、config、Image、vmlinux、boot 和全部模块 SHA-256 记录在工作区 `build-v59-final.sha256`；完整输出记录在 `build-4.4.302-final.log` 与 `package-v59-final.log`。
+
+### v59 最终封板审计
+
+- 源码身份：`8b1d2d8b7633301a2489f4f05688dc9a5bec8e87`；其中最后一笔只固定构建身份文档，功能代码检查点为其父提交 `c2896a35574a`。
+- 干净低并发构建：Image 退出码 0，modules 退出码 0；日志末尾确认 `MODPOST 7 modules`。本机 NTFS 工作盘继续限制为 `-j2`，不得让两个 Kbuild 共用同一个 `O=`。
+- 最终 `Image` SHA-256：`4f6c4615a455343a8a60f3e8106947a199389bf08e337753811d1f8634d24639`；`vmlinux`：`9a5d073ab602533b7d8f08ecc835e96cdd76f857d904c2113cfc7afecef3f31d`。
+- 最终 boot SHA-256：`39c814b78b14ae96917703951e34d5783f58a4039a08caeda525639ba1f060a8`，大小 26304512 bytes。
+- boot 逐字节审计通过：4096-byte header 与 v58 相同；ramdisk/second/DT tail 从偏移 24104960 起与 v58 相同；写入的 9213856-byte Image 在兼容性清零偏移 16/24 后完全一致；其后到 ramdisk 的 padding 全为零。header 的旧 kernel-size 字段为 24097072 bytes，按 4096 对齐后的物理 kernel 区域为 24100864 bytes。
+- 模块 SHA-256 以 `build-v59-final.sha256` 为准；逐个核验 vermagic，全部为 `4.4.302-perf+ SMP preempt mod_unload modversions aarch64`。
+- 编译警告仍会提示 GCC 4.9 低于上游建议的 5.1；这是为保持 Android 5.1/NX510J 原工具链 ABI 的有意选择，不应在未完成真机启动基线前贸然切换编译器。
+- 封板只代表源码、链接、模块和镜像结构通过静态验证。真机启动、eMMC、Wi-Fi、相机、Trustonic 以及 suspend/deep idle 仍属于待测项；尤其 `CONFIG_MSM_MPM_OF` 当前关闭，不能宣称深睡唤醒已修复。
 
 ### 真机验证边界
 
