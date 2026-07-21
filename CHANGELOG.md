@@ -207,3 +207,34 @@ pstore/日志路径：
 - 本文件记录构建结果、未验证项和下一次真机测试步骤。
 
 “能正常启动 Android”只有在手机连接后的真机测试才能证明；在此之前不得把编译/打包成功表述为启动成功。
+
+## 2026-07-22：恢复完整 Qualcomm SDHCI 驱动
+
+### 决策背景
+
+- 4.4 合并后采用的上游 `sdhci-msm.c` 只有约 598 行；v29-v58 逐项补丁后已增长到约 1297 行，但 eMMC 的 CMD1 始终超时（`-110`）。
+- `origin/v3.11` 中经过 NX510J 验证的 Qualcomm 下游驱动约 3888 行，包含 MSM8994 所需的电源 IRQ、regulator、时钟、bus vote、DLL/CDC 和调谐状态机。
+- 因此先以提交 `973f1804e2c9` 保存 v58 薄驱动现场，再把完整 3.11 驱动恢复到 4.4 分支进行 API 适配。这样可以随时回滚并比较，不覆盖此前实验。
+
+### 第一次单对象编译（pass1）
+
+- 日志：`/mnt/software/nx510j-workspace/build-sdhci-vendor-pass1.log`
+- 结果：失败，共 65 个编译错误，但可归并为 6 类：下游 quirk/cap 位、MMC 字段改名、PM QoS、GPIO/runtime-PM API、轮询 API、下游 SDHCI ops 回调。
+- 关键陷阱：3.11 下游 `quirks2` 的 bit 4-15 与 4.4 上游已有定义发生语义冲突，绝不能把旧数值直接复制到 4.4 头文件；否则能够编译，却会静默启用错误硬件行为。
+- 关键判断：`check_power_status` 不是可随意删除的调试回调。它等待 `CORE_PWRCTL_*` IRQ 完成 regulator/引脚/IO 电平切换，直接关系到 eMMC 能否响应 CMD1。
+
+### 第二次单对象编译（pass2）
+
+- 日志：`/mnt/software/nx510j-workspace/build-sdhci-vendor-pass2.log`
+- 结果：成功生成 `drivers/mmc/host/sdhci-msm.o`（374752 bytes），无编译错误。
+- 启动关键适配：在 4.4 `sdhci_ops` 中重新引入 `check_power_status`，并在总线开/关及 3.3V/1.8V 切换点调用；保留 Qualcomm 原始电源 IRQ 和时钟状态机。
+- 机械 API 适配：`cmd_timeout_ms` 改为 `busy_timeout`；`raw_drive_strength` 改为 `raw_driver_strength`；`readl_poll_timeout_noirq` 改为 atomic 版本；`execute_tuning` 映射到 `platform_execute_tuning`；`sdhci_pltfm_init` 增加 private-size 参数。
+- 非启动功能处理：移除已不存在的 CPU-affinity PM QoS 接口；card-detect GPIO 按 4.4 devm 生命周期处理；旧版无对应语义的 quirk/cap 明确设为 no-op，待真机基本 I/O 成功后再逐项恢复。
+- 当前限制：本次只证明完整 Qualcomm 驱动对象可编译，尚未证明 SDHCI 核心对象、整核、链接和真机启动成功。
+
+### 后续顺序
+
+1. 编译修改后的 `sdhci.o`，确认核心回调接线正确。
+2. 全量编译 `Image` 并处理链接期问题。
+3. 审核配置和必要模块，按 V4.01 已验证布局打包 boot image。
+4. 记录所有 SHA-256；手机连接后先备份当前可恢复镜像，再刷写测试并采集 pstore/串口级早期日志。
