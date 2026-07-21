@@ -238,3 +238,53 @@ pstore/日志路径：
 2. 全量编译 `Image` 并处理链接期问题。
 3. 审核配置和必要模块，按 V4.01 已验证布局打包 boot image。
 4. 记录所有 SHA-256；手机连接后先备份当前可恢复镜像，再刷写测试并采集 pstore/串口级早期日志。
+
+## 2026-07-22：整核构建、MPM 取舍与 v59 打包
+
+### 构建结果
+
+- SDHCI 核心对象：`build-sdhci-core-pass1.log`，成功生成 `sdhci.o`。
+- 完整 Qualcomm 驱动 pass2：`build-sdhci-vendor-pass2.log`，成功生成 `sdhci-msm.o`。
+- 全量 pass1（`-j8`）：`build-4.4.302-full-pass1.log`，退出码 2。没有 C 源码错误；出现随机 `Bus error` 及 `.tmp_*.ver` 丢失，属于 NTFS/FUSE 高并发输出不稳定。
+- 低并发续编（`-j2`）：成功越过此前失败对象并到达 `vmlinux`，随后暴露 MPM 链接/编译兼容问题。
+- 全量 pass3（`-j2`）：`build-4.4.302-full-pass3.log`，Image 退出码 0；modules 退出码 0。
+- 结论：本工作区推荐最多 `-j2`；禁止多个 Kbuild 同时写同一个 `O=` 目录。每次重试前必须用 `ps` 确认没有遗留 make 进程。
+
+### MPM 阶段性处理
+
+- `MSM_RPM_SMD` 原本强制选择 `MSM_MPM_OF`。MPM 源码依赖已从 4.4 arm64 删除/改变的 `irq_set_pending`、`check_irq_resend`、`devm_request_and_ioremap` 与 `gic_arch_extn`。
+- RPM/SMD 是 MSM8994 启动关键功能，保持 `CONFIG_MSM_RPM_SMD=y`；MPM 只负责系统深睡唤醒，本阶段解除强制选择并设置 `# CONFIG_MSM_MPM_OF is not set`。
+- SDHCI 的 DAT1 MPM 唤醒钩子显式 no-op。它不参与不可移除 eMMC 的上电、CMD0/CMD1 或普通块设备 I/O。
+- 后续若恢复 suspend/deep idle，必须整体移植 4.4 IRQ/GIC 兼容层并单独验证，不能只补链接桩函数。
+- 最终构建配置 SHA-256：`345077d6302279d58f4ff45392596f932e13277689d610245555f0779aa0d35a`。
+
+### 最终产物
+
+- `Image`：`/mnt/software/nx510j-workspace/build-nx510j-linux-4.4.302/arch/arm64/boot/Image`
+  - 大小：9213728 bytes
+  - SHA-256：`8bfcfef3a17981838675686c487ee16e0ead314e483e45d96f71c3e777d65bbc`
+- boot image：`/mnt/software/nx510j-workspace/boot-NX510J-V4.01-linux-4.4.302-v59-mpm-compat.img`
+  - 大小：26304512 bytes
+  - SHA-256：`43d21fe20f18f892864966324eaa17865e910b95720d60036d4a200aab6020a9`
+- boot 审计：header 与 v58 模板逐字节一致；ramdisk/second/DT tail 逐字节一致；嵌入 kernel 与清零 arm64 image_size/flags 后的 Image 一致；14883344 bytes kernel slot 余量全部为零；arm64 magic 为 `0x644d5241`。
+- 生成的模块及 SHA-256：
+  - `evbug.ko`：`ad7fab99e0d208b816d5e7cc2023ab47db5224cbba47751bbab1e7cd86b486cf`
+  - `gspca_main.ko`：`cd6bf0f09885342309e3061b20677e6217cd18fb250180aa19bcb75f157ffd25`
+  - `mmc_test.ko`：`6ac8a8c6c60b50a36ae255edeab50dde4ca5a1c2269079fe42027d6b995b2`
+  - `spidev.ko`：`c5241edd05db76939192da14dbbe64410d7cb4a66663b7861c5931e8139c250e`
+  - `br_netfilter.ko`：`160512280fd376d1f6aaf8a0bd594426bedd32958722bc43f8ee7e91d224bad0`
+
+### 真机验证边界
+
+- 当前仅证明源码、Image、模块和 boot 包可重复构建；尚未证明 v59 能在 NX510J 真机启动。
+- 手机连接后，先确认当前 recovery/boot 可恢复路径并备份当前 boot 分区，再刷入 v59。
+- 首轮重点观察：是否越过 Nubia Logo、eMMC 是否出现 `mmcblk0`、CMD1 是否仍 `-110`、`/system` 是否可挂载。
+- 若失败，保存完整启动日志/pstore，并以提交 `973f1804e2c9`（v58 薄驱动）和 `ec8716bcc8c1`（完整 Qualcomm 驱动首个检查点）作为对照，禁止继续无记录叠加试验。
+## boot 镜像打包验证
+
+- 新增 `scripts/repack-nx510j-boot.py`，只替换已验证模板中的固定 kernel slot；Android boot header、ramdisk、second 和 DT tail 必须保持逐字节一致。
+- NX510J V4.01 模板使用 legacy Android boot header：page size 为 4096，kernel slot 为 24097072 字节，ramdisk 为 1618112 字节，DT tail 为 577536 字节，成品总长为 26304512 字节。
+- arm64 `Image` 的 magic 必须位于偏移 56；为兼容该机 aboot，默认将 Image 偏移 16/24 的 `image_size` 和 `flags` 清零。
+- v16 与 v58 的 DT tail 并不相同：对比发现有两段各 3 字节的设备树修改。因此不能用 v16 模板仅替换 Image 来复现 v58。
+- 以 v58 镜像自身作为模板，再放入对应旧 Image，可逐字节复现原 v58：SHA-256 均为 `c039f2ca9696925afd434aad87567691977a2eb9955fa64211c7d54724654b6d`，`cmp` 返回 0。
+- 结论：后续 v59 及其调试镜像必须以 v58 为模板，除非将那两处 DT 修改独立、可审计地脚本化；不可悄悄退回 v16 DT tail。

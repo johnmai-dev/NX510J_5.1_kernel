@@ -3090,34 +3090,13 @@ static struct sdhci_ops sdhci_msm_ops = {
 
 static int sdhci_msm_cfg_mpm_pin_wakeup(struct sdhci_host *host, unsigned mode)
 {
-	int ret = 0;
-	struct sdhci_pltfm_host *pltfm_host = sdhci_priv(host);
-	struct sdhci_msm_host *msm_host = pltfm_host->priv;
-	unsigned int pin = msm_host->pdata->mpm_sdiowakeup_int;
-
-	if (!pin)
-		return 0;
-
-	switch (mode) {
-	case SDC_DAT1_DISABLE:
-		ret = msm_mpm_enable_pin(pin, 0);
-		break;
-	case SDC_DAT1_ENABLE:
-		ret = msm_mpm_set_pin_type(pin, IRQ_TYPE_LEVEL_LOW);
-		if (!ret)
-			ret = msm_mpm_enable_pin(pin, 1);
-		break;
-	case SDC_DAT1_ENWAKE:
-		ret = msm_mpm_set_pin_wake(pin, 1);
-		break;
-	case SDC_DAT1_DISWAKE:
-		ret = msm_mpm_set_pin_wake(pin, 0);
-		break;
-	default:
-		ret = -EINVAL;
-		break;
-	}
-	return ret;
+	/*
+	 * The 4.4 tree retains CONFIG_MSM_MPM_OF and its declarations but no
+	 * longer contains the Qualcomm MPM implementation. DAT1 wake is an SDIO
+	 * suspend feature and is not required for the non-removable eMMC path.
+	 * Restore this only together with the complete MPM driver.
+	 */
+	return 0;
 }
 
 static void sdhci_set_default_hw_caps(struct sdhci_msm_host *msm_host,

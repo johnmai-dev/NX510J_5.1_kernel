@@ -197,7 +197,6 @@ config MSM_MPM_OF
 	  tree
 
 config MSM_RPM_SMD
-	select MSM_MPM_OF
 	bool "RPM driver using SMD protocol"
 	help
 	  RPM is the dedicated hardware engine for managing shared SoC
