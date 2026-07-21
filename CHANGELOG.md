@@ -283,7 +283,7 @@ pstore/日志路径：
   - 必须以 v58 为模板；header 前 4096 字节一致，ramdisk/second/DT tail 从偏移 24104960 起一致。
 - 7 个模块：`mcDrvModule.ko`、`mcKernelApi.ko`、`evbug.ko`、`gspca_main.ko`、`mmc_test.ko`、`spidev.ko`、`br_netfilter.ko`。
 - NX510J 两份 defconfig 与最终 `.config` 均设置 `# CONFIG_LOCALVERSION_AUTO is not set`，固定 release/vermagic 为 `4.4.302-perf`；源码追溯由 manifest 中的 Git HEAD 完成。
-- 最终构建固定 `KBUILD_BUILD_USER=nx510j`、`KBUILD_BUILD_HOST=Jarvis-Lan`、`KBUILD_BUILD_TIMESTAMP=2026-07-22T00:00:00Z`，最终 SHA-256 必须来自提交后的干净重建。
+- 最终构建固定 `KBUILD_BUILD_USER=nx510j`、`KBUILD_BUILD_HOST=Jarvis-Lan`、`KBUILD_BUILD_VERSION=1`、`KBUILD_BUILD_TIMESTAMP=2026-07-22T00:00:00Z`，最终 SHA-256 必须来自提交后的干净重建。
 - 最终提交、config、Image、vmlinux、boot 和全部模块 SHA-256 记录在工作区 `build-v59-final.sha256`；完整输出记录在 `build-4.4.302-final.log` 与 `package-v59-final.log`。
 
 ### 真机验证边界
