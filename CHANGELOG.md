@@ -257,8 +257,10 @@ pstore/日志路径：
 
 ### MPM 阶段性处理
 
-- 4.4 顶层 `drivers/soc/Makefile` 只在 `CONFIG_ARCH_QCOM` 下进入 `qcom/`，而 NX510J 使用 `CONFIG_ARCH_MSM=y`，导致 `mpm-of.c` 没有参与链接，完整 SDHCI 驱动因 `msm_mpm_*` 未定义而失败。
-- 保持 `CONFIG_MSM_MPM_OF=y`，在 `ARCH_MSM` 路径显式链接 `qcom/mpm-of.o`；没有通过关闭 MPM 或伪造空符号绕过问题。
+- `MSM_RPM_SMD` 曾强制选择 `MSM_MPM_OF`，但 3.11 MPM 源码依赖 4.4 已删除或改变的 IRQ/GIC 接口。
+- RPM/SMD 和 SCM 是启动关键功能，保持 `CONFIG_MSM_RPM_SMD=y`、`CONFIG_MSM_SCM=y`；MPM 只负责系统深睡唤醒，本阶段解除强制选择并设置 `# CONFIG_MSM_MPM_OF is not set`。
+- SDHCI 的 DAT1 MPM 唤醒钩子显式 no-op，不参与不可移除 eMMC 的上电、CMD0/CMD1 或普通块设备 I/O。
+- 后续若恢复 suspend/deep idle，必须整体移植并专项验证 MPM，不能把“源码可编译”写成“休眠已可用”。
 
 ### SCM 与 Trustonic/MobiCore
 
@@ -268,8 +270,8 @@ pstore/日志路径：
 - 按 `CONFIG_MSM_SCM=y` 接回 `scm.o`、`scm-boot.o`、`scm-mpu.o` 后重新链接 Image；最终 `vmlinux` 中已确认 4 个 `__ksymtab_*` 条目存在，MobiCore 两个模块通过 MODPOST 和最终链接。
 - `mpm-of.c` 中保留了 4.4 API groundwork（pending IRQ 改为 `generic_handle_irq`、devm 映射 API 更新、移除已不存在的 `gic_arch_extn`），但 `CONFIG_MSM_MPM_OF` 仍关闭，未宣称其运行可用。
 
-- 4.4 API 适配：旧 `irq_set_pending/check_irq_resend` 改为 `generic_handle_irq` 重放 edge IRQ；旧 `devm_request_and_ioremap` 改为受管的 request-region + ioremap；已删除的 `gic_arch_extn` 不再挂接。
-- `gic_arch_extn` 在 4.4 无直接等价物，目前 GIC 映射项的扩展回调为 `NULL`，但 SDHCI 使用的直接 MPM pin API 已真实编译并链接。深睡/GIC 全局唤醒仍需真机专项验证，不能把“可链接”写成“suspend 已验证”。
+- MPM groundwork 将旧 `irq_set_pending/check_irq_resend` 改为 `generic_handle_irq`，更新 devm 映射 API，并移除 4.4 不再提供的 `gic_arch_extn`。
+- 这些改动随源码保留，但最终配置关闭 MPM，因此未进入最终 Image；深睡/GIC 全局唤醒仍需单独移植和真机专项验证。
 - 同类根因还影响 vendor SCM：显式把 `CONFIG_MSM_SCM` 对应的 `scm.o/scm-boot.o/scm-mpu.o` 接入 `ARCH_MSM`，并导出 MobiCore 模块所需的 `__dma_flush_range`。
 - 最终构建配置 SHA-256：`345077d6302279d58f4ff45392596f932e13277689d610245555f0779aa0d35a`。
 
@@ -280,9 +282,8 @@ pstore/日志路径：
   - 大小：26304512 bytes
   - 必须以 v58 为模板；header 前 4096 字节一致，ramdisk/second/DT tail 从偏移 24104960 起一致。
 - 7 个模块：`mcDrvModule.ko`、`mcKernelApi.ko`、`evbug.ko`、`gspca_main.ko`、`mmc_test.ko`、`spidev.ko`、`br_netfilter.ko`。
-- `CONFIG_LOCALVERSION_AUTO=y` 会把 Git 提交写入 vermagic；最终 SHA-256 必须在提交后从干净工作树重建，禁止把 `-dirty` 预构建哈希冒充最终值。
-  - `mcDrvModule.ko`：`a51058aacf48a56db5e56bf27656e99995f1b2be52f464feaabf1649843db3b8`
-  - `mcKernelApi.ko`：`77120b9dcab3775188231ecd5209cadb896dc7db0def0d8092fc2c66201d5a8d`
+- NX510J 两份 defconfig 与最终 `.config` 均设置 `# CONFIG_LOCALVERSION_AUTO is not set`，固定 release/vermagic 为 `4.4.302-perf`；源码追溯由 manifest 中的 Git HEAD 完成。
+- 最终构建固定 `KBUILD_BUILD_USER=nx510j`、`KBUILD_BUILD_HOST=Jarvis-Lan`、`KBUILD_BUILD_TIMESTAMP=2026-07-22T00:00:00Z`，最终 SHA-256 必须来自提交后的干净重建。
 - 最终提交、config、Image、vmlinux、boot 和全部模块 SHA-256 记录在工作区 `build-v59-final.sha256`；完整输出记录在 `build-4.4.302-final.log` 与 `package-v59-final.log`。
 
 ### 真机验证边界
@@ -292,6 +293,7 @@ pstore/日志路径：
 - 首轮重点观察：是否越过 Nubia Logo、eMMC 是否出现 `mmcblk0`、CMD1 是否仍 `-110`、`/system` 是否可挂载。
 - 若失败，保存完整启动日志/pstore，并以提交 `973f1804e2c9`（v58 薄驱动）和 `ec8716bcc8c1`（完整 Qualcomm 驱动首个检查点）作为对照，禁止继续无记录叠加试验。
 ## boot 镜像打包验证
+
 
 - 新增 `scripts/repack-nx510j-boot.py`，只替换已验证模板中的固定 kernel slot；Android boot header、ramdisk、second 和 DT tail 必须保持逐字节一致。
 - NX510J V4.01 模板使用 legacy Android boot header：page size 为 4096，kernel slot 为 24097072 字节，ramdisk 为 1618112 字节，DT tail 为 577536 字节，成品总长为 26304512 字节。
