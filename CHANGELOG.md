@@ -273,16 +273,26 @@ pstore/日志路径：
 - MPM groundwork 将旧 `irq_set_pending/check_irq_resend` 改为 `generic_handle_irq`，更新 devm 映射 API，并移除 4.4 不再提供的 `gic_arch_extn`。
 - 这些改动随源码保留，但最终配置关闭 MPM，因此未进入最终 Image；深睡/GIC 全局唤醒仍需单独移植和真机专项验证。
 - 同类根因还影响 vendor SCM：显式把 `CONFIG_MSM_SCM` 对应的 `scm.o/scm-boot.o/scm-mpu.o` 接入 `ARCH_MSM`，并导出 MobiCore 模块所需的 `__dma_flush_range`。
-- 最终构建配置 SHA-256：`345077d6302279d58f4ff45392596f932e13277689d610245555f0779aa0d35a`。
+- 最终构建配置 SHA-256：`6331674d904974d04d81d0b02cf83103fb758d82fc92aff403e540b927658cd8`。
 
 ### 最终产物
 
 - `Image`：`/mnt/software/nx510j-workspace/build-nx510j-linux-4.4.302/arch/arm64/boot/Image`
+  - SHA-256：`4f6c4615a455343a8a60f3e8106947a199389bf08e337753811d1f8634d24639`
+- `vmlinux` SHA-256：`9a5d073ab602533b7d8f08ecc835e96cdd76f857d904c2113cfc7afecef3f31d`
 - boot image：`/mnt/software/nx510j-workspace/boot-NX510J-V4.01-linux-4.4.302-v59-final.img`
   - 大小：26304512 bytes
+  - SHA-256：`39c814b78b14ae96917703951e34d5783f58a4039a08caeda525639ba1f060a8`
   - 必须以 v58 为模板；header 前 4096 字节一致，ramdisk/second/DT tail 从偏移 24104960 起一致。
 - 7 个模块：`mcDrvModule.ko`、`mcKernelApi.ko`、`evbug.ko`、`gspca_main.ko`、`mmc_test.ko`、`spidev.ko`、`br_netfilter.ko`。
-- NX510J 两份 defconfig 与最终 `.config` 均设置 `# CONFIG_LOCALVERSION_AUTO is not set`，固定 release/vermagic 为 `4.4.302-perf`；源码追溯由 manifest 中的 Git HEAD 完成。
+  - `mcDrvModule.ko`：`bbe447ef33ac6d115d4a79699d95bd0d19d4827c4633af39a5472f832a4e944c`
+  - `mcKernelApi.ko`：`20c522c182572bab68b9349c77e0f8c4efdb46f969e3ae9cc64ed19340f055e6`
+  - `evbug.ko`：`f313eff07244f394bc514d990e080f82508288db7a6ae564e1b13fd060a944f4`
+  - `gspca_main.ko`：`81aee20f063eb7adc55b313604cee72a31560609ceeb6c4c83aa6085ce30ee7d`
+  - `mmc_test.ko`：`8960a24933fb8699a9d72bd1f984a3e6db74fcb3a775d4df777cd6812104521b`
+  - `spidev.ko`：`91f2eefee4d87b8cdc77e2e72910abe3c814a472a2b7941902b61bba52b4dbbd`
+  - `br_netfilter.ko`：`7290ba59452f1c3b36c9b9204fe69a835e8e0f9bc82d4e54b3cf0709d7cca120`
+- NX510J 两份 defconfig 与最终 `.config` 均设置 `# CONFIG_LOCALVERSION_AUTO is not set`，固定 release/vermagic 为 `4.4.302-perf+`；源码追溯由 manifest 中的 Git HEAD 完成。
 - 最终构建固定 `KBUILD_BUILD_USER=nx510j`、`KBUILD_BUILD_HOST=Jarvis-Lan`、`KBUILD_BUILD_VERSION=1`、`KBUILD_BUILD_TIMESTAMP=2026-07-22T00:00:00Z`，最终 SHA-256 必须来自提交后的干净重建。
 - 最终提交、config、Image、vmlinux、boot 和全部模块 SHA-256 记录在工作区 `build-v59-final.sha256`；完整输出记录在 `build-4.4.302-final.log` 与 `package-v59-final.log`。
 
