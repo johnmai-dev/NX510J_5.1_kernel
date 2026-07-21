@@ -536,6 +536,14 @@ config REGULATOR_QCOM_SMD_RPM
 	  Qualcomm RPM as a module. The module will be named
 	  "qcom_smd-regulator".
 
+config REGULATOR_RPM_SMD
+	bool "Qualcomm CAF RPM-SMD regulator (qcom,rpm-smd-regulator)"
+	depends on MSM_RPM_SMD && OF
+	help
+	  CAF driver matching stock MSM8994 DT compatible
+	  "qcom,rpm-smd-regulator". Required for eMMC VDD rails
+	  (pm8994_l20 / pm8994_s4) on NX510J 4.4 bring-up.
+
 config REGULATOR_QCOM_SPMI
 	tristate "Qualcomm SPMI regulator driver"
 	depends on SPMI || COMPILE_TEST

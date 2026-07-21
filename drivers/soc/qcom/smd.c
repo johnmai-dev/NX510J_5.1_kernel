@@ -48,6 +48,32 @@
 #include "smd_private.h"
 #include "smem_private.h"
 
+/* 3.11 arch/arm64/include/asm/io.h had *_no_log variants; 4.4 dropped them. */
+#ifndef __raw_writeb_no_log
+#define __raw_writeb_no_log(v, a)	__raw_writeb((v), (a))
+#endif
+#ifndef __raw_writew_no_log
+#define __raw_writew_no_log(v, a)	__raw_writew((v), (a))
+#endif
+#ifndef __raw_writel_no_log
+#define __raw_writel_no_log(v, a)	__raw_writel((v), (a))
+#endif
+#ifndef __raw_writeq_no_log
+#define __raw_writeq_no_log(v, a)	__raw_writeq((v), (a))
+#endif
+#ifndef __raw_readb_no_log
+#define __raw_readb_no_log(a)		__raw_readb((a))
+#endif
+#ifndef __raw_readw_no_log
+#define __raw_readw_no_log(a)		__raw_readw((a))
+#endif
+#ifndef __raw_readl_no_log
+#define __raw_readl_no_log(a)		__raw_readl((a))
+#endif
+#ifndef __raw_readq_no_log
+#define __raw_readq_no_log(a)		__raw_readq((a))
+#endif
+
 #define SMSM_SNAPSHOT_CNT 64
 #define SMSM_SNAPSHOT_SIZE ((SMSM_NUM_ENTRIES + 1) * 4 + sizeof(uint64_t))
 #define RSPIN_INIT_WAIT_MS 1000

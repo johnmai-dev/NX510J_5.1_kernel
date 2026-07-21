@@ -211,23 +211,20 @@ section_table:
 
 /*
  * NX510J early-boot breadcrumb (pre-MMU only).
- * Phys 0xfe87f700 — free gap in msm-imem@fe87f000 (4KiB on-chip).
- * DRAM/ramoops get wiped or reused by OrangeFox; IMEM survives soft reset.
- * Value: 0x4e5833310001XXXX  ("NX31" | stage)
- * Stages: 1 stext, 2 after preserve_boot_args, 3 after el2_setup,
- *         4 after set_cpu_boot_mode_flag, 5 before __cpu_setup,
- *         6 enter __enable_mmu.
- * Post-MMU C stages live at PHYS+64 via nx510j_debug_mark().
- *
- * Clobbers: x9, x10.  Safe between calls that do not need those regs.
+ * MUST use DRAM 0x9ff00200 — same as working v16 Image.
+ * Pre-MMU store to IMEM 0xfe87f700 aborts on this SoC and causes ~4s
+ * fastboot loops. OrangeFox may later wipe 0x9ff00xxx; read marks before
+ * recovery re-inits ramoops, or rely on C-stage logs in dmesg-ramoops.
+ * Value: 0x3434584e0001XXXX  ("NX44" | stage)
+ * Clobbers: x9, x10.
  */
 	.macro	nx510j_early_mark stage
-	movz	x9, #0xf700
-	movk	x9, #0xfe87, lsl #16
+	movz	x9, #0x0200
+	movk	x9, #0x9ff0, lsl #16
 	movz	x10, #\stage
 	movk	x10, #0x0001, lsl #16
-	movk	x10, #0x3331, lsl #32
-	movk	x10, #0x4e58, lsl #48
+	movk	x10, #0x584e, lsl #32
+	movk	x10, #0x3434, lsl #48
 	str	x10, [x9]
 	dsb	sy
 	.endm

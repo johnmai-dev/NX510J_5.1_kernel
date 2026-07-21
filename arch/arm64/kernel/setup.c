@@ -291,18 +291,19 @@ static inline void __init relocate_initrd(void)
 u64 __cpu_logical_map[NR_CPUS] = { [0 ... NR_CPUS-1] = INVALID_HWID };
 
 
-/* Free gap in msm-imem@fe87f000 (boot_stats ends ~0x6d0, pil at 0x94c). */
-#define NX510J_BREADCRUMB_PHYS	0xfe87f700UL
-#define NX510J_BREADCRUMB_MAGIC	0x4e58333100010000ULL
-#define NX510J_BREADCRUMB_C_SLOT	64
+/*
+ * Match working v16 Image: DRAM mark at 0x9ff00200 with NX44 magic.
+ * Do not write IMEM from early assembly; C may still log via pr_info.
+ */
+#define NX510J_BREADCRUMB_PHYS	0x9ff00200UL
+#define NX510J_BREADCRUMB_MAGIC	0x3434584e00010000ULL
 
 /* Writable from C after early_memremap is available */
 void __init nx510j_debug_mark(u16 stage)
 {
 	void *record;
 
-	record = early_memremap(NX510J_BREADCRUMB_PHYS +
-				NX510J_BREADCRUMB_C_SLOT, sizeof(u64));
+	record = early_memremap(NX510J_BREADCRUMB_PHYS, sizeof(u64));
 	if (!record)
 		return;
 
