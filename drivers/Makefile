@@ -174,3 +174,6 @@ obj-$(CONFIG_STM)		+= hwtracing/stm/
 obj-$(CONFIG_ANDROID)		+= android/
 obj-$(CONFIG_NVMEM)		+= nvmem/
 obj-$(CONFIG_FPGA)		+= fpga/
+
+# Qualcomm Trustonic/MobiCore modules retained by the NX510J vendor config.
+obj-$(CONFIG_MOBICORE_SUPPORT)	+= gud/

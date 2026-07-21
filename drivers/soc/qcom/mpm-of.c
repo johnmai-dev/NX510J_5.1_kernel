@@ -580,14 +580,8 @@ void msm_mpm_exit_sleep(bool from_idle)
 			struct irq_desc *desc = apps_irq ?
 				irq_to_desc(apps_irq) : NULL;
 
-			if (desc && !irqd_is_level_type(&desc->irq_data)) {
-				irq_set_pending(apps_irq);
-				if (from_idle) {
-					raw_spin_lock(&desc->lock);
-					check_irq_resend(desc, apps_irq);
-					raw_spin_unlock(&desc->lock);
-				}
-			}
+			if (desc && !irqd_is_level_type(&desc->irq_data))
+				generic_handle_irq(apps_irq);
 
 			k = find_next_bit(&pending, 32, k + 1);
 		}
@@ -700,8 +694,13 @@ static int msm_mpm_dev_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	dev->mpm_request_reg_base = devm_request_and_ioremap(&pdev->dev, res);
-
+	if (!devm_request_mem_region(&pdev->dev, res->start,
+				     resource_size(res), dev_name(&pdev->dev))) {
+		pr_err("%s(): Unable to reserve vMPM registers\n", __func__);
+		return -EBUSY;
+	}
+	dev->mpm_request_reg_base = devm_ioremap(&pdev->dev, res->start,
+					 resource_size(res));
 	if (!dev->mpm_request_reg_base) {
 		pr_err("%s(): Unable to iomap\n", __func__);
 		return -EADDRNOTAVAIL;
@@ -788,7 +787,7 @@ static const struct mpm_of mpm_of_map[MSM_MPM_NR_IRQ_DOMAINS] = {
 		"qcom,gic-parent",
 		"qcom,gic-map",
 		"gic",
-		&gic_arch_extn,
+		NULL,
 		mpm_irq_domain_linear_size,
 	},
 	{

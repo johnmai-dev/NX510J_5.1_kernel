@@ -155,7 +155,7 @@ make O=/mnt/software/nx510j-workspace/build-nx510j-linux-4.4.302 \
   CROSS_COMPILE=/home/john/fox_6.0/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/aarch64-linux-android- \
   msm8994-perf_defconfig
 
-make -j6 O=/mnt/software/nx510j-workspace/build-nx510j-linux-4.4.302 \
+make -j2 O=/mnt/software/nx510j-workspace/build-nx510j-linux-4.4.302 \
   ARCH=arm64 \
   CROSS_COMPILE=/home/john/fox_6.0/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/aarch64-linux-android- \
   Image
@@ -245,34 +245,45 @@ pstore/日志路径：
 
 - SDHCI 核心对象：`build-sdhci-core-pass1.log`，成功生成 `sdhci.o`。
 - 完整 Qualcomm 驱动 pass2：`build-sdhci-vendor-pass2.log`，成功生成 `sdhci-msm.o`。
-- 全量 pass1（`-j8`）：`build-4.4.302-full-pass1.log`，退出码 2。没有 C 源码错误；出现随机 `Bus error` 及 `.tmp_*.ver` 丢失，属于 NTFS/FUSE 高并发输出不稳定。
+- 高并发首轮：出现多个互不相关的随机 `Bus error` 及 `.tmp_*.ver`/`.o` 丢失；这不是源码冲突。现场同时有 Android `repo sync -j8` 占用同一磁盘，停止未授权同步并降低到 `-j2` 后未复现。
 - 低并发续编（`-j2`）：成功越过此前失败对象并到达 `vmlinux`，随后暴露 MPM 链接/编译兼容问题。
-- 全量 pass3（`-j2`）：`build-4.4.302-full-pass3.log`，Image 退出码 0；modules 退出码 0。
+- 全量 pass3（`-j2`）：`build-4.4.302-full-pass3.log`，Image 退出码 0。第一次 modules 虽返回 0，但只生成 5 个 `.ko`；审计发现 `drivers/Makefile` 没有进入 `gud/`，不能据退出码误判为完整。
+- 接回 Trustonic 所需 SCM 后，全量 pass4 Image 退出码 0；modules pass5 退出码 0。
+- pass5 最终生成 7 个模块，包括 `mcDrvModule.ko` 与 `mcKernelApi.ko`。
+- 恢复 `gud/` 后修复 MobiCore 的 4.4 `get_user_pages(FOLL_WRITE, ...)` 签名，并删除破坏可重复构建的 `__TIMESTAMP__`。
+- MobiCore modpost 又揭示 vendor SCM 未接入及 `__dma_flush_range` 未导出；修复后 `Module.symvers` 明确包含 `scm_call`、`scm_call2`、`is_scm_armv8`、`__dma_flush_range`。
+- 全量 pass4 + modules pass5：`build-4.4.302-full-pass4.log`，Image 退出码 0，modules 退出码 0，实际生成 7 个 `.ko`。
 - 结论：本工作区推荐最多 `-j2`；禁止多个 Kbuild 同时写同一个 `O=` 目录。每次重试前必须用 `ps` 确认没有遗留 make 进程。
 
 ### MPM 阶段性处理
 
-- `MSM_RPM_SMD` 原本强制选择 `MSM_MPM_OF`。MPM 源码依赖已从 4.4 arm64 删除/改变的 `irq_set_pending`、`check_irq_resend`、`devm_request_and_ioremap` 与 `gic_arch_extn`。
-- RPM/SMD 是 MSM8994 启动关键功能，保持 `CONFIG_MSM_RPM_SMD=y`；MPM 只负责系统深睡唤醒，本阶段解除强制选择并设置 `# CONFIG_MSM_MPM_OF is not set`。
-- SDHCI 的 DAT1 MPM 唤醒钩子显式 no-op。它不参与不可移除 eMMC 的上电、CMD0/CMD1 或普通块设备 I/O。
-- 后续若恢复 suspend/deep idle，必须整体移植 4.4 IRQ/GIC 兼容层并单独验证，不能只补链接桩函数。
+- 4.4 顶层 `drivers/soc/Makefile` 只在 `CONFIG_ARCH_QCOM` 下进入 `qcom/`，而 NX510J 使用 `CONFIG_ARCH_MSM=y`，导致 `mpm-of.c` 没有参与链接，完整 SDHCI 驱动因 `msm_mpm_*` 未定义而失败。
+- 保持 `CONFIG_MSM_MPM_OF=y`，在 `ARCH_MSM` 路径显式链接 `qcom/mpm-of.o`；没有通过关闭 MPM 或伪造空符号绕过问题。
+
+### SCM 与 Trustonic/MobiCore
+
+- NX510J 配置将 `MOBICORE_SUPPORT` 和 `MOBICORE_API` 设为模块，但 4.4 顶层 `drivers/Makefile` 曾漏掉 `gud/`，导致早期 modules 成功实际上只覆盖 5 个普通模块。
+- 恢复 `gud/` 后，MobiCore 源码需要把旧 `get_user_pages(..., write, force, ...)` 调用适配为 4.4 的 `FOLL_WRITE` 形式。
+- MODPOST 随后发现 `scm_call`、`scm_call2`、`is_scm_armv8` 与 `__dma_flush_range` 不在当时的最终内核导出表；根因不是缺少 `EXPORT_SYMBOL`，而是 `CONFIG_ARCH_QCOM` 关闭时 vendor SCM 对象未接入 `drivers/soc/Makefile`。
+- 按 `CONFIG_MSM_SCM=y` 接回 `scm.o`、`scm-boot.o`、`scm-mpu.o` 后重新链接 Image；最终 `vmlinux` 中已确认 4 个 `__ksymtab_*` 条目存在，MobiCore 两个模块通过 MODPOST 和最终链接。
+- `mpm-of.c` 中保留了 4.4 API groundwork（pending IRQ 改为 `generic_handle_irq`、devm 映射 API 更新、移除已不存在的 `gic_arch_extn`），但 `CONFIG_MSM_MPM_OF` 仍关闭，未宣称其运行可用。
+
+- 4.4 API 适配：旧 `irq_set_pending/check_irq_resend` 改为 `generic_handle_irq` 重放 edge IRQ；旧 `devm_request_and_ioremap` 改为受管的 request-region + ioremap；已删除的 `gic_arch_extn` 不再挂接。
+- `gic_arch_extn` 在 4.4 无直接等价物，目前 GIC 映射项的扩展回调为 `NULL`，但 SDHCI 使用的直接 MPM pin API 已真实编译并链接。深睡/GIC 全局唤醒仍需真机专项验证，不能把“可链接”写成“suspend 已验证”。
+- 同类根因还影响 vendor SCM：显式把 `CONFIG_MSM_SCM` 对应的 `scm.o/scm-boot.o/scm-mpu.o` 接入 `ARCH_MSM`，并导出 MobiCore 模块所需的 `__dma_flush_range`。
 - 最终构建配置 SHA-256：`345077d6302279d58f4ff45392596f932e13277689d610245555f0779aa0d35a`。
 
 ### 最终产物
 
 - `Image`：`/mnt/software/nx510j-workspace/build-nx510j-linux-4.4.302/arch/arm64/boot/Image`
-  - 大小：9213728 bytes
-  - SHA-256：`8bfcfef3a17981838675686c487ee16e0ead314e483e45d96f71c3e777d65bbc`
-- boot image：`/mnt/software/nx510j-workspace/boot-NX510J-V4.01-linux-4.4.302-v59-mpm-compat.img`
+- boot image：`/mnt/software/nx510j-workspace/boot-NX510J-V4.01-linux-4.4.302-v59-final.img`
   - 大小：26304512 bytes
-  - SHA-256：`43d21fe20f18f892864966324eaa17865e910b95720d60036d4a200aab6020a9`
-- boot 审计：header 与 v58 模板逐字节一致；ramdisk/second/DT tail 逐字节一致；嵌入 kernel 与清零 arm64 image_size/flags 后的 Image 一致；14883344 bytes kernel slot 余量全部为零；arm64 magic 为 `0x644d5241`。
-- 生成的模块及 SHA-256：
-  - `evbug.ko`：`ad7fab99e0d208b816d5e7cc2023ab47db5224cbba47751bbab1e7cd86b486cf`
-  - `gspca_main.ko`：`cd6bf0f09885342309e3061b20677e6217cd18fb250180aa19bcb75f157ffd25`
-  - `mmc_test.ko`：`6ac8a8c6c60b50a36ae255edeab50dde4ca5a1c2269079fe42027d6b995b2`
-  - `spidev.ko`：`c5241edd05db76939192da14dbbe64410d7cb4a66663b7861c5931e8139c250e`
-  - `br_netfilter.ko`：`160512280fd376d1f6aaf8a0bd594426bedd32958722bc43f8ee7e91d224bad0`
+  - 必须以 v58 为模板；header 前 4096 字节一致，ramdisk/second/DT tail 从偏移 24104960 起一致。
+- 7 个模块：`mcDrvModule.ko`、`mcKernelApi.ko`、`evbug.ko`、`gspca_main.ko`、`mmc_test.ko`、`spidev.ko`、`br_netfilter.ko`。
+- `CONFIG_LOCALVERSION_AUTO=y` 会把 Git 提交写入 vermagic；最终 SHA-256 必须在提交后从干净工作树重建，禁止把 `-dirty` 预构建哈希冒充最终值。
+  - `mcDrvModule.ko`：`a51058aacf48a56db5e56bf27656e99995f1b2be52f464feaabf1649843db3b8`
+  - `mcKernelApi.ko`：`77120b9dcab3775188231ecd5209cadb896dc7db0def0d8092fc2c66201d5a8d`
+- 最终提交、config、Image、vmlinux、boot 和全部模块 SHA-256 记录在工作区 `build-v59-final.sha256`；完整输出记录在 `build-4.4.302-final.log` 与 `package-v59-final.log`。
 
 ### 真机验证边界
 

@@ -29,6 +29,8 @@
 
 #include <asm/cacheflush.h>
 
+EXPORT_SYMBOL(__dma_flush_range);
+
 static pgprot_t __get_dma_pgprot(struct dma_attrs *attrs, pgprot_t prot,
 				 bool coherent)
 {

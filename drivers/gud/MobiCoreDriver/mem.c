@@ -77,9 +77,7 @@ static int lock_pages(struct task_struct *task, void *virt_start_page_addr,
 				task->mm,
 				(unsigned long)virt_start_page_addr,
 				pages_no,
-				1, /* write access */
-				0,
-				pages,
+				FOLL_WRITE, pages,
 				NULL);
 	up_read(&(task->mm->mmap_sem));
 
